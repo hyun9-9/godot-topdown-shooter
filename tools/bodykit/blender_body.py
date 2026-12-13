@@ -29,10 +29,14 @@ from mathutils import Vector
 CHILD = {  # 뼈의 끝점으로 쓸 관절
     "Hips": "Spine", "Spine": "Spine1", "Spine1": "Spine2", "Spine2": "Neck", "Neck": "Head", "Head": "HeadTop_End",
     "Shoulder": "Arm", "Arm": "ForeArm", "ForeArm": "Hand", "Hand": "HandMiddle1", "UpLeg": "Leg", "Leg": "Foot", "Foot": "ToeBase",
+    "HandMiddle1": "HandMiddle2", "HandMiddle2": "HandMiddle3", "HandMiddle3": "HandMiddle4",
+    "HandThumb1": "HandThumb2", "HandThumb2": "HandThumb3", "HandThumb3": "HandThumb4",
 }
 PARENT = {
     "Spine": "Hips", "Spine1": "Spine", "Spine2": "Spine1", "Neck": "Spine2", "Head": "Neck",
     "Shoulder": "Spine2", "Arm": "Shoulder", "ForeArm": "Arm", "Hand": "ForeArm", "UpLeg": "Hips", "Leg": "UpLeg", "Foot": "Leg",
+    "HandMiddle1": "Hand", "HandMiddle2": "HandMiddle1", "HandMiddle3": "HandMiddle2",
+    "HandThumb1": "Hand", "HandThumb2": "HandThumb1", "HandThumb3": "HandThumb2",
 }
 
 
@@ -127,7 +131,7 @@ def main(source, target):
         bone = armature.data.edit_bones.new(name)
         bone.head = joints[name]
         tip = joints[side + CHILD[base]]
-        if base in ("Hand", "Foot"):                            # 손끝, 발끝까지 닿게 늘인다
+        if base == "Foot" or (base == "Hand" and side + "HandMiddle1" not in bone_names):   # 발끝(손가락 뼈가 없으면 손끝)까지 닿게 늘인다
             tip = joints[name] + (tip - joints[name]) * (2.0 if base == "Hand" else 1.6)
         bone.tail = tip
         made[name] = bone

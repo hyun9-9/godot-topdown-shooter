@@ -249,7 +249,11 @@ def reference_joints(mark, height):
         J[side + "Arm"] = np.array([sign * shoulder, mark["arm_y"], 0.0])
         J[side + "ForeArm"] = np.array([sign * 0.5 * (shoulder + wrist), mark["arm_y"], 0.0])
         J[side + "Hand"] = np.array([sign * wrist, mark["arm_y"], 0.0])
-        J[side + "HandMiddle1"] = np.array([sign * (wrist + 0.09), mark["arm_y"], 0.0])
+        # 손가락 마디: 설계 자세의 손을 그림 속 손의 길이에 맞춰 키워서 손목에 붙인다 (둘 다 손바닥이 아래를 본다)
+        ratio = 0.105 * height / np.linalg.norm(DESIGN[side + "HandMiddle4"] - DESIGN[side + "Hand"])
+        for name in DESIGN:
+            if name.startswith(side + "Hand") and name != side + "Hand":
+                J[name] = J[side + "Hand"] + (DESIGN[name] - DESIGN[side + "Hand"]) * ratio
         J[side + "UpLeg"] = np.array([sign * mark["leg_x"][0] * 0.9, hip_y, 0.0])
         J[side + "Leg"] = np.array([sign * mark["leg_x"][1], mark["knee"], 0.0])
         J[side + "Foot"] = np.array([sign * mark["leg_x"][2], mark["ankle"], -0.02])
@@ -307,6 +311,10 @@ def build_volume(front, side, mark, height):
     return ndimage.gaussian_filter(occupancy, 1.3), lo
 
 
+# 손은 벙어리장갑처럼 한 덩어리라서 네 손가락은 가운뎃손가락 뼈를, 엄지는 엄지 뼈를 따르게 한다
+FINGERS = ["HandMiddle1", "HandMiddle2", "HandMiddle3", "HandThumb1", "HandThumb2", "HandThumb3"]
+
+
 def bone_table(J, mark):
     """뼈마다 (그림 좌표의 시작, 끝, 설계 자세의 시작, 끝, 길이를 맞출지). 끝이 없으면 통째로 옮긴다."""
     table = {"Hips": (J["Hips"], None, DESIGN["Hips"], None, None)}
@@ -317,6 +325,8 @@ def bone_table(J, mark):
         for a, b in (("Shoulder", "Arm"), ("Arm", "ForeArm"), ("ForeArm", "Hand"), ("UpLeg", "Leg"), ("Leg", "Foot")):
             table[side + a] = (J[side + a], J[side + b], DESIGN[side + a], DESIGN[side + b], None)
         table[side + "Hand"] = (J[side + "Hand"], None, DESIGN[side + "Hand"], None, side + "ForeArm")
+        for finger in FINGERS:                                   # 손가락은 마디마다 설계 자세의 마디 위치로 옮긴다 (손이 뼈대의 손 크기가 된다)
+            table[side + finger] = (J[side + finger], None, DESIGN[side + finger], None, side + "ForeArm")
         table[side + "Foot"] = (J[side + "Foot"], None, DESIGN[side + "Foot"], None, side + "Leg")
     return table
 
@@ -394,7 +404,7 @@ def skin_weights(points, J, mark, names):
         segments[side + "Shoulder"] = (J[side + "Shoulder"], J[side + "Arm"], 0.07, False)
         segments[side + "Arm"] = (J[side + "Arm"], J[side + "ForeArm"], 0.05, False)
         segments[side + "ForeArm"] = (J[side + "ForeArm"], J[side + "Hand"], 0.04, False)
-        segments[side + "Hand"] = (J[side + "Hand"], J[side + "HandMiddle1"] + (J[side + "HandMiddle1"] - J[side + "Hand"]), 0.03, False)
+        segments[side + "Hand"] = (J[side + "Hand"], J[side + "HandMiddle4"], 0.03, False)
         segments[side + "UpLeg"] = (J[side + "UpLeg"], J[side + "Leg"], 0.08, False)
         segments[side + "Leg"] = (J[side + "Leg"], J[side + "Foot"], 0.055, False)
         segments[side + "Foot"] = (J[side + "Foot"], J[side + "ToeBase"], 0.045, False)
@@ -412,7 +422,10 @@ def skin_weights(points, J, mark, names):
         allow(mine & ~arm & ~leg, ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head",
                                    side + "Shoulder", side + "Arm", side + "UpLeg"])
     d = np.empty((len(points), len(names)))
+    d[:] = np.inf
     for i, name in enumerate(names):
+        if name not in segments:                                 # 손가락 뼈는 이 방식에서는 쓰지 않는다 (손 전체가 Hand를 따른다)
+            continue
         a, b, radius, flat = segments[name]
         scale = np.array([0.3, 1.0, 0.3]) if flat else np.ones(3)
         pa, ab = (points - a) * scale, (b - a) * scale
@@ -469,20 +482,31 @@ class Conform:
 
 
 def project_colors(points, normals, views, maps, conform):
-    """점마다 네 그림에서 색을 받는다. 그 방향에서 몸의 다른 부분에 가려진 점은 그 그림을 건너뛴다."""
+    """점마다 네 그림에서 색을 받는다. 그 방향에서 몸의 다른 부분에 가려진 점은 그 그림을 건너뛴다.
+
+    그림을 비스듬히 보는 점은 윤곽선의 어두운 색을 받기 쉽다. 그래서 그림을 똑바로 보는 점(믿을 만한 점)의 색을 따로 모아 두고,
+    비스듬한 점은 그 정도만큼, 어느 그림에도 안 보이는 점(손등, 손바닥, 허벅지 안쪽, 어깨 위)은 전부 가까운 믿을 만한 점의 색으로 채운다.
+    """
     total = np.zeros((len(points), 3))
     weight = np.zeros(len(points))
+    best = np.zeros(len(points))
     for name, direction in DIRECTIONS.items():
         facing = normals @ np.array(direction, dtype=float)
-        share = np.where((facing > 0.15) & visible(points, name, maps), facing ** 2, 0.0)
+        seen = (facing > 0.15) & visible(points, name, maps)
+        share = np.where(seen, facing ** 2, 0.0)
         total += views[name].sample(*conform[name](HORIZONTAL[name](points), points[:, 1])) * share[:, None]
         weight += share
+        best = np.maximum(best, np.where(seen, facing, 0.0))
     known = weight > 0.04
     color = np.zeros((len(points), 3))
     color[known] = total[known] / weight[known, None]
-    if (~known).any():                                           # 어느 그림에도 안 보이는 곳: 가까운 곳의 색
-        _, near = cKDTree(points[known]).query(points[~known], k=6)
-        color[~known] = color[known][near].mean(axis=1)
+    sure = known & (best > 0.6)
+    trust = np.where(known, np.clip((best - 0.35) / 0.25, 0.0, 1.0), 0.0)
+    need = trust < 1.0
+    if need.any() and sure.any():
+        _, near = cKDTree(points[sure]).query(points[need], k=12)
+        fill = np.median(color[sure][near], axis=1)
+        color[need] = trust[need, None] * color[need] + (1 - trust[need, None]) * fill
     return color, known
 
 
