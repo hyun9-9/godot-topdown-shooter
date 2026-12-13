@@ -1,0 +1,30 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/target.gd" id="1_target"]
+
+[sub_resource type="BoxMesh" id="mesh_target"]
+size = Vector3(1, 1.8, 0.3)
+
+[sub_resource type="BoxShape3D" id="shape_target"]
+size = Vector3(1, 1.8, 0.3)
+
+[node name="Target" type="StaticBody3D"]
+metadata/surface = &"metal"
+script = ExtResource("1_target")
+
+[node name="Mesh" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.9, 0)
+mesh = SubResource("mesh_target")
+
+[node name="Shape" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.9, 0)
+shape = SubResource("shape_target")
+
+[node name="Label3D" type="Label3D" parent="."]
+position = Vector3(0, 2.4, 0)
+pixel_size = 0.01
+billboard = 1
+no_depth_test = true
+text = "0"
+font_size = 96
+outline_size = 24

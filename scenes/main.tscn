@@ -1,0 +1,364 @@
+[gd_scene load_steps=36 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/props/drum.tscn" id="p_drum"]
+[ext_resource type="PackedScene" path="res://scenes/props/drum_red.tscn" id="p_drum_red"]
+[ext_resource type="Script" path="res://scripts/audio/game_audio.gd" id="game_audio"]
+[ext_resource type="PackedScene" path="res://scenes/props/barrier.tscn" id="p_barrier"]
+[ext_resource type="PackedScene" path="res://scenes/props/fence.tscn" id="p_fence"]
+[ext_resource type="PackedScene" path="res://scenes/player.tscn" id="1_player"]
+[ext_resource type="Script" path="res://scripts/camera_rig.gd" id="2_cam"]
+[ext_resource type="Shader" path="res://shaders/grid.gdshader" id="3_grid"]
+[ext_resource type="Script" path="res://scripts/hud.gd" id="4_hud"]
+[ext_resource type="PackedScene" path="res://scenes/target.tscn" id="5_target"]
+
+[sub_resource type="Environment" id="env"]
+background_mode = 1
+background_color = Color(0.2, 0.22, 0.24, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.75, 0.78, 0.82, 1)
+ambient_light_energy = 0.35
+tonemap_mode = 0
+
+[sub_resource type="ShaderMaterial" id="mat_grid"]
+render_priority = 0
+shader = ExtResource("3_grid")
+
+[sub_resource type="PlaneMesh" id="mesh_floor"]
+material = SubResource("mat_grid")
+size = Vector2(60, 60)
+
+[sub_resource type="BoxShape3D" id="shape_floor"]
+size = Vector3(60, 1, 60)
+
+[sub_resource type="StandardMaterial3D" id="mat_crate"]
+albedo_color = Color(0.58, 0.5, 0.38, 1)
+
+[sub_resource type="BoxMesh" id="mesh_crate"]
+material = SubResource("mat_crate")
+size = Vector3(1.2, 1.4, 1.2)
+
+[sub_resource type="BoxShape3D" id="shape_crate"]
+size = Vector3(1.2, 1.4, 1.2)
+
+[sub_resource type="StandardMaterial3D" id="mat_wall"]
+albedo_color = Color(0.52, 0.55, 0.58, 1)
+
+[sub_resource type="BoxMesh" id="mesh_wall"]
+material = SubResource("mat_wall")
+size = Vector3(4, 1.5, 0.5)
+
+[sub_resource type="BoxShape3D" id="shape_wall"]
+size = Vector3(4, 1.5, 0.5)
+
+[sub_resource type="BoxMesh" id="mesh_pillar"]
+material = SubResource("mat_wall")
+size = Vector3(0.8, 2.5, 0.8)
+
+[sub_resource type="BoxShape3D" id="shape_pillar"]
+size = Vector3(0.8, 2.5, 0.8)
+
+[sub_resource type="StandardMaterial3D" id="mat_low"]
+albedo_color = Color(0.4, 0.5, 0.45, 1)
+
+[sub_resource type="BoxMesh" id="mesh_low"]
+material = SubResource("mat_low")
+size = Vector3(3, 0.9, 0.4)
+
+[sub_resource type="BoxShape3D" id="shape_low"]
+size = Vector3(3, 0.9, 0.4)
+
+[sub_resource type="BoxShape3D" id="pad_shape"]
+size = Vector3(4, 0.04, 4)
+
+[sub_resource type="StandardMaterial3D" id="pad_mat_metal"]
+albedo_color = Color(0.42, 0.45, 0.5, 1)
+metallic = 0.6
+roughness = 0.85
+
+[sub_resource type="BoxMesh" id="pad_mesh_metal"]
+material = SubResource("pad_mat_metal")
+size = Vector3(4, 0.04, 4)
+
+[sub_resource type="StandardMaterial3D" id="pad_mat_wood"]
+albedo_color = Color(0.5, 0.36, 0.22, 1)
+metallic = 0
+roughness = 0.85
+
+[sub_resource type="BoxMesh" id="pad_mesh_wood"]
+material = SubResource("pad_mat_wood")
+size = Vector3(4, 0.04, 4)
+
+[sub_resource type="StandardMaterial3D" id="pad_mat_grass"]
+albedo_color = Color(0.25, 0.42, 0.2, 1)
+metallic = 0
+roughness = 0.85
+
+[sub_resource type="BoxMesh" id="pad_mesh_grass"]
+material = SubResource("pad_mat_grass")
+size = Vector3(4, 0.04, 4)
+
+[sub_resource type="StandardMaterial3D" id="pad_mat_sand"]
+albedo_color = Color(0.76, 0.66, 0.45, 1)
+metallic = 0
+roughness = 0.85
+
+[sub_resource type="BoxMesh" id="pad_mesh_sand"]
+material = SubResource("pad_mat_sand")
+size = Vector3(4, 0.04, 4)
+
+[sub_resource type="StandardMaterial3D" id="pad_mat_gravel"]
+albedo_color = Color(0.45, 0.44, 0.42, 1)
+metallic = 0
+roughness = 0.85
+
+[sub_resource type="BoxMesh" id="pad_mesh_gravel"]
+material = SubResource("pad_mat_gravel")
+size = Vector3(4, 0.04, 4)
+
+[node name="Main" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-55, 35, 0)
+light_energy = 0.9
+shadow_enabled = true
+shadow_blur = 2.5
+
+[node name="Floor" type="StaticBody3D" parent="."]
+
+[node name="Mesh" type="MeshInstance3D" parent="Floor"]
+mesh = SubResource("mesh_floor")
+
+[node name="Shape" type="CollisionShape3D" parent="Floor"]
+position = Vector3(0, -0.5, 0)
+shape = SubResource("shape_floor")
+
+[node name="Obstacles" type="Node3D" parent="."]
+
+[node name="Crate1" type="StaticBody3D" parent="Obstacles"]
+metadata/surface = &"wood"
+position = Vector3(4, 0.7, -3)
+
+[node name="Mesh" type="MeshInstance3D" parent="Obstacles/Crate1"]
+mesh = SubResource("mesh_crate")
+
+[node name="Shape" type="CollisionShape3D" parent="Obstacles/Crate1"]
+shape = SubResource("shape_crate")
+
+[node name="Crate2" type="StaticBody3D" parent="Obstacles"]
+metadata/surface = &"wood"
+position = Vector3(5.3, 0.7, -3.2)
+
+[node name="Mesh" type="MeshInstance3D" parent="Obstacles/Crate2"]
+mesh = SubResource("mesh_crate")
+
+[node name="Shape" type="CollisionShape3D" parent="Obstacles/Crate2"]
+shape = SubResource("shape_crate")
+
+[node name="Crate3" type="StaticBody3D" parent="Obstacles"]
+metadata/surface = &"wood"
+position = Vector3(-6, 0.7, 4)
+
+[node name="Mesh" type="MeshInstance3D" parent="Obstacles/Crate3"]
+mesh = SubResource("mesh_crate")
+
+[node name="Shape" type="CollisionShape3D" parent="Obstacles/Crate3"]
+shape = SubResource("shape_crate")
+
+[node name="Wall1" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(-5, 0.75, -6)
+
+[node name="Mesh" type="MeshInstance3D" parent="Obstacles/Wall1"]
+mesh = SubResource("mesh_wall")
+
+[node name="Shape" type="CollisionShape3D" parent="Obstacles/Wall1"]
+shape = SubResource("shape_wall")
+
+[node name="Wall2" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(7, 0.75, 5)
+rotation_degrees = Vector3(0, 90, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Obstacles/Wall2"]
+mesh = SubResource("mesh_wall")
+
+[node name="Shape" type="CollisionShape3D" parent="Obstacles/Wall2"]
+shape = SubResource("shape_wall")
+
+[node name="Pillar1" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(-3, 1.25, 8)
+
+[node name="Mesh" type="MeshInstance3D" parent="Obstacles/Pillar1"]
+mesh = SubResource("mesh_pillar")
+
+[node name="Shape" type="CollisionShape3D" parent="Obstacles/Pillar1"]
+shape = SubResource("shape_pillar")
+
+[node name="LowWall1" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(-2.5, 0.45, 4.5)
+
+[node name="Mesh" type="MeshInstance3D" parent="Obstacles/LowWall1"]
+mesh = SubResource("mesh_low")
+
+[node name="Shape" type="CollisionShape3D" parent="Obstacles/LowWall1"]
+shape = SubResource("shape_low")
+
+[node name="LowWall2" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(-4, 0.45, -2.5)
+rotation_degrees = Vector3(0, 90, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Obstacles/LowWall2"]
+mesh = SubResource("mesh_low")
+
+[node name="Shape" type="CollisionShape3D" parent="Obstacles/LowWall2"]
+shape = SubResource("shape_low")
+
+[node name="Targets" type="Node3D" parent="."]
+
+[node name="Target1" parent="Targets" instance=ExtResource("5_target")]
+position = Vector3(1, 0, -5)
+
+[node name="Target2" parent="Targets" instance=ExtResource("5_target")]
+position = Vector3(-8, 0, 0)
+rotation_degrees = Vector3(0, 90, 0)
+
+[node name="Target3" parent="Targets" instance=ExtResource("5_target")]
+position = Vector3(8, 0, -1)
+rotation_degrees = Vector3(0, 90, 0)
+
+[node name="Target4" parent="Targets" instance=ExtResource("5_target")]
+position = Vector3(2, 0, 6)
+
+[node name="Player" parent="." instance=ExtResource("1_player")]
+position = Vector3(0, 0.05, 0)
+
+[node name="CameraRig" type="Node3D" parent="."]
+script = ExtResource("2_cam")
+target_path = NodePath("../Player")
+
+[node name="Camera3D" type="Camera3D" parent="CameraRig"]
+current = true
+fov = 40.0
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("4_hud")
+player_path = NodePath("../Player")
+camera_rig_path = NodePath("../CameraRig")
+targets_path = NodePath("../Targets")
+
+[node name="Surfaces" type="Node3D" parent="."]
+
+[node name="Metal" type="StaticBody3D" parent="Surfaces"]
+position = Vector3(-10, -0.015, 11.5)
+metadata/surface = &"metal"
+
+[node name="Mesh" type="MeshInstance3D" parent="Surfaces/Metal"]
+mesh = SubResource("pad_mesh_metal")
+
+[node name="Shape" type="CollisionShape3D" parent="Surfaces/Metal"]
+shape = SubResource("pad_shape")
+
+[node name="Name" type="Label3D" parent="Surfaces/Metal"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0.03, 1.6)
+pixel_size = 0.012
+text = "METAL"
+font_size = 48
+outline_size = 10
+
+[node name="Wood" type="StaticBody3D" parent="Surfaces"]
+position = Vector3(-6, -0.015, 11.5)
+metadata/surface = &"wood"
+
+[node name="Mesh" type="MeshInstance3D" parent="Surfaces/Wood"]
+mesh = SubResource("pad_mesh_wood")
+
+[node name="Shape" type="CollisionShape3D" parent="Surfaces/Wood"]
+shape = SubResource("pad_shape")
+
+[node name="Name" type="Label3D" parent="Surfaces/Wood"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0.03, 1.6)
+pixel_size = 0.012
+text = "WOOD"
+font_size = 48
+outline_size = 10
+
+[node name="Grass" type="StaticBody3D" parent="Surfaces"]
+position = Vector3(-2, -0.015, 11.5)
+metadata/surface = &"grass"
+
+[node name="Mesh" type="MeshInstance3D" parent="Surfaces/Grass"]
+mesh = SubResource("pad_mesh_grass")
+
+[node name="Shape" type="CollisionShape3D" parent="Surfaces/Grass"]
+shape = SubResource("pad_shape")
+
+[node name="Name" type="Label3D" parent="Surfaces/Grass"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0.03, 1.6)
+pixel_size = 0.012
+text = "GRASS"
+font_size = 48
+outline_size = 10
+
+[node name="Sand" type="StaticBody3D" parent="Surfaces"]
+position = Vector3(2, -0.015, 11.5)
+metadata/surface = &"sand"
+
+[node name="Mesh" type="MeshInstance3D" parent="Surfaces/Sand"]
+mesh = SubResource("pad_mesh_sand")
+
+[node name="Shape" type="CollisionShape3D" parent="Surfaces/Sand"]
+shape = SubResource("pad_shape")
+
+[node name="Name" type="Label3D" parent="Surfaces/Sand"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0.03, 1.6)
+pixel_size = 0.012
+text = "SAND"
+font_size = 48
+outline_size = 10
+
+[node name="Gravel" type="StaticBody3D" parent="Surfaces"]
+position = Vector3(6, -0.015, 11.5)
+metadata/surface = &"gravel"
+
+[node name="Mesh" type="MeshInstance3D" parent="Surfaces/Gravel"]
+mesh = SubResource("pad_mesh_gravel")
+
+[node name="Shape" type="CollisionShape3D" parent="Surfaces/Gravel"]
+shape = SubResource("pad_shape")
+
+[node name="Name" type="Label3D" parent="Surfaces/Gravel"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0.03, 1.6)
+pixel_size = 0.012
+text = "GRAVEL"
+font_size = 48
+outline_size = 10
+
+[node name="GameAudio" type="Node" parent="."]
+script = ExtResource("game_audio")
+
+[node name="Props" type="Node3D" parent="."]
+
+[node name="Drum1" parent="Props" instance=ExtResource("p_drum")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0.44, -6)
+
+[node name="Drum2" parent="Props" instance=ExtResource("p_drum")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.9, 0.44, -6.5)
+
+[node name="Drum3" parent="Props" instance=ExtResource("p_drum")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.3, 0.44, -7.3)
+
+[node name="Barrier1" parent="Props" instance=ExtResource("p_barrier")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.5, 0.425, -9.5)
+
+[node name="Barrier2" parent="Props" instance=ExtResource("p_barrier")]
+transform = Transform3D(0.966, 0, 0.259, 0, 1, 0, -0.259, 0, 0.966, 7, 0.425, -9.7)
+
+[node name="Fence1" parent="Props" instance=ExtResource("p_fence")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 0, -9)
+
+[node name="DrumRed1" parent="Props" instance=ExtResource("p_drum_red")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 0.44, -6.4)
+
+[node name="DrumRed2" parent="Props" instance=ExtResource("p_drum_red")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.4, 0.44, -9.2)

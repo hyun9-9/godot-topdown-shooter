@@ -1,0 +1,12 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/main.tscn" id="1"]
+[ext_resource type="Script" path="res://scripts/character_appearance.gd" id="2"]
+[ext_resource type="PackedScene" path="res://assets/character/codex_bodies/female.glb" id="3"]
+
+[node name="CodexFemale" instance=ExtResource("1")]
+
+[node name="CodexAppearance" type="Node" parent="."]
+script = ExtResource("2")
+appearance = ExtResource("3")
+skeleton_path = NodePath("../Player/Character/Model/Skeleton3D")

@@ -1,0 +1,27 @@
+{
+  "vertex_count": 40258,
+  "triangle_count": 80512,
+  "bones": [
+    "Hips",
+    "Spine",
+    "Spine1",
+    "Spine2",
+    "Neck",
+    "Head",
+    "LeftShoulder",
+    "LeftArm",
+    "LeftForeArm",
+    "LeftHand",
+    "LeftUpLeg",
+    "LeftLeg",
+    "LeftFoot",
+    "RightShoulder",
+    "RightArm",
+    "RightForeArm",
+    "RightHand",
+    "RightUpLeg",
+    "RightLeg",
+    "RightFoot"
+  ],
+  "layout": "positions f32x3, normals f32x3, colors f32x3, bones i32x4, weights f32x4, indices i32x3"
+}

@@ -1,0 +1,38 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/prop_body.gd" id="1"]
+
+[sub_resource type="StandardMaterial3D" id="mat_orange"]
+albedo_color = Color(0.93, 0.42, 0.09, 1)
+roughness = 0.6
+
+[sub_resource type="BoxMesh" id="mesh_body"]
+material = SubResource("mat_orange")
+size = Vector3(1.15, 0.85, 0.36)
+
+[sub_resource type="StandardMaterial3D" id="mat_white"]
+albedo_color = Color(0.92, 0.92, 0.9, 1)
+roughness = 0.6
+
+[sub_resource type="BoxMesh" id="mesh_stripe"]
+material = SubResource("mat_white")
+size = Vector3(1.155, 0.17, 0.365)
+
+[sub_resource type="BoxShape3D" id="shape_body"]
+size = Vector3(1.15, 0.85, 0.36)
+
+[node name="Barrier" type="RigidBody3D"]
+mass = 9.0
+script = ExtResource("1")
+bullet_impulse = 7.0
+hit_sound = "res://assets/audio/plastic_hit.wav"
+
+[node name="Mesh" type="MeshInstance3D" parent="."]
+mesh = SubResource("mesh_body")
+
+[node name="Stripe" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.14, 0)
+mesh = SubResource("mesh_stripe")
+
+[node name="Shape" type="CollisionShape3D" parent="."]
+shape = SubResource("shape_body")

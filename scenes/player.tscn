@@ -1,0 +1,156 @@
+[gd_scene load_steps=17 format=3]
+
+[ext_resource type="Script" path="res://scripts/footsteps.gd" id="fs_script"]
+[ext_resource type="Script" path="res://scripts/blob_shadow.gd" id="blob_script"]
+[ext_resource type="Script" path="res://scripts/grenade_thrower.gd" id="thrower_script"]
+[ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]
+[ext_resource type="Script" path="res://scripts/weapon.gd" id="2_weapon"]
+[ext_resource type="PackedScene" path="res://scenes/character.tscn" id="3_character"]
+
+[sub_resource type="CapsuleShape3D" id="shape_body"]
+radius = 0.35
+height = 1.5
+
+[sub_resource type="Shader" id="shader_marker"]
+code = "// 커서가 가리키는 곳에 놓이는 작은 십자 조준점 (가운데가 비어 있다)
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_test_disabled, shadows_disabled;
+
+uniform vec4 color : source_color = vec4(1.0, 1.0, 1.0, 0.95);
+uniform float thickness = 0.07;   // 선 굵기 (0~1, 전체 크기 대비)
+uniform float gap = 0.24;         // 가운데 빈 부분
+
+void fragment() {
+	vec2 p = abs(UV - 0.5) * 2.0;
+	float arm = step(p.x, thickness) * step(gap, p.y) + step(p.y, thickness) * step(gap, p.x);
+	ALBEDO = color.rgb;
+	ALPHA = color.a * min(arm, 1.0);
+}
+"
+
+[sub_resource type="ShaderMaterial" id="mat_marker"]
+shader = SubResource("shader_marker")
+
+[sub_resource type="PlaneMesh" id="mesh_marker"]
+material = SubResource("mat_marker")
+size = Vector2(0.46, 0.46)
+
+[sub_resource type="StandardMaterial3D" id="mat_flash"]
+shading_mode = 0
+albedo_color = Color(1, 0.7, 0.25, 1)
+
+[sub_resource type="SphereMesh" id="mesh_flash"]
+material = SubResource("mat_flash")
+radius = 0.1
+height = 0.2
+radial_segments = 12
+rings = 6
+
+[sub_resource type="StandardMaterial3D" id="mat_smoke"]
+transparency = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.85, 0.85, 0.85, 0.4)
+
+[sub_resource type="SphereMesh" id="mesh_smoke"]
+material = SubResource("mat_smoke")
+radius = 0.07
+height = 0.14
+radial_segments = 8
+rings = 4
+
+[sub_resource type="Gradient" id="grad_smoke"]
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 0)
+
+[sub_resource type="StandardMaterial3D" id="mat_arrow"]
+shading_mode = 0
+albedo_color = Color(0.35, 0.85, 0.85, 1)
+
+[sub_resource type="BoxMesh" id="mesh_arrow_shaft"]
+material = SubResource("mat_arrow")
+size = Vector3(0.03, 0.01, 0.9)
+
+[sub_resource type="BoxMesh" id="mesh_arrow_head"]
+material = SubResource("mat_arrow")
+size = Vector3(0.03, 0.01, 0.32)
+
+[node name="Player" type="CharacterBody3D"]
+collision_layer = 2
+collision_mask = 1
+script = ExtResource("1_player")
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.75, 0)
+shape = SubResource("shape_body")
+
+[node name="Character" parent="." instance=ExtResource("3_character")]
+
+[node name="Weapon" type="Node3D" parent="."]
+position = Vector3(0.15, 1.0, 0)
+script = ExtResource("2_weapon")
+
+[node name="Muzzle" type="Marker3D" parent="Weapon"]
+position = Vector3(0, 0, -0.82)
+
+[node name="Flash" type="Node3D" parent="Weapon/Muzzle"]
+visible = false
+
+[node name="Mesh" type="MeshInstance3D" parent="Weapon/Muzzle/Flash"]
+cast_shadow = 0
+mesh = SubResource("mesh_flash")
+
+[node name="Light" type="OmniLight3D" parent="Weapon/Muzzle/Flash"]
+light_color = Color(1, 0.7, 0.3, 1)
+light_energy = 3.0
+omni_range = 5.0
+
+[node name="Smoke" type="CPUParticles3D" parent="Weapon/Muzzle"]
+emitting = false
+amount = 10
+lifetime = 0.6
+local_coords = false
+mesh = SubResource("mesh_smoke")
+direction = Vector3(0, 1, 0)
+spread = 25.0
+gravity = Vector3(0, 0.6, 0)
+initial_velocity_min = 0.4
+initial_velocity_max = 0.9
+scale_amount_min = 0.6
+scale_amount_max = 1.4
+color_ramp = SubResource("grad_smoke")
+
+[node name="Eject" type="Marker3D" parent="Weapon"]
+position = Vector3(0.08, 0.03, -0.3)
+
+[node name="AimMarker" type="MeshInstance3D" parent="."]
+top_level = true
+cast_shadow = 0
+mesh = SubResource("mesh_marker")
+
+[node name="AimArrow" type="Node3D" parent="."]
+top_level = true
+visible = false
+
+[node name="Shaft" type="MeshInstance3D" parent="AimArrow"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -1.15)
+cast_shadow = 0
+mesh = SubResource("mesh_arrow_shaft")
+
+[node name="HeadLeft" type="MeshInstance3D" parent="AimArrow"]
+transform = Transform3D(0.819, 0, -0.574, 0, 1, 0, 0.574, 0, 0.819, -0.09, 0, -1.47)
+cast_shadow = 0
+mesh = SubResource("mesh_arrow_head")
+
+[node name="HeadRight" type="MeshInstance3D" parent="AimArrow"]
+transform = Transform3D(0.819, 0, 0.574, 0, 1, 0, -0.574, 0, 0.819, 0.09, 0, -1.47)
+cast_shadow = 0
+mesh = SubResource("mesh_arrow_head")
+
+[node name="Footsteps" type="Node" parent="."]
+script = ExtResource("fs_script")
+
+[node name="BlobShadow" type="MeshInstance3D" parent="."]
+script = ExtResource("blob_script")
+
+[node name="GrenadeThrower" type="Node" parent="."]
+script = ExtResource("thrower_script")

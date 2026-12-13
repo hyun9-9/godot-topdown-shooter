@@ -1,0 +1,48 @@
+{
+  "name": "male",
+  "shape_source": "Hunyuan3D-2mv",
+  "vertex_count": 2938,
+  "triangle_count": 4000,
+  "bones": [
+    "Hips",
+    "Spine",
+    "Spine1",
+    "Spine2",
+    "Neck",
+    "Head",
+    "LeftShoulder",
+    "LeftArm",
+    "LeftForeArm",
+    "LeftUpLeg",
+    "LeftLeg",
+    "LeftHand",
+    "LeftFoot",
+    "RightShoulder",
+    "RightArm",
+    "RightForeArm",
+    "RightUpLeg",
+    "RightLeg",
+    "RightHand",
+    "RightFoot"
+  ],
+  "texture": "albedo.png",
+  "layout": "positions f32x3, normals f32x3, uv f32x2, bones i32x4, weights f32x4, indices i32x3",
+  "height": 1.5216123141145836,
+  "lowest": -0.0018646473325038965,
+  "reference_height": 1.8,
+  "landmarks": {
+    "tip": 0.8777777777777778,
+    "arm_y": 1.4,
+    "armpit": 0.2511111111111111,
+    "pit_y": 1.3355555555555556,
+    "crotch": 0.8022222222222222,
+    "neck_y": 1.55,
+    "knee": 0.513,
+    "ankle": 0.0864,
+    "leg_x": [
+      0.11,
+      0.12555555555555556,
+      0.15333333333333332
+    ]
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "name": "female",
+  "shape_source": "Hunyuan3D-2mv",
+  "vertex_count": 2805,
+  "triangle_count": 4000,
+  "bones": [
+    "Hips",
+    "Spine",
+    "Spine1",
+    "Spine2",
+    "Neck",
+    "Head",
+    "LeftShoulder",
+    "LeftArm",
+    "LeftForeArm",
+    "LeftUpLeg",
+    "LeftLeg",
+    "LeftHand",
+    "LeftFoot",
+    "RightShoulder",
+    "RightArm",
+    "RightForeArm",
+    "RightUpLeg",
+    "RightLeg",
+    "RightHand",
+    "RightFoot"
+  ],
+  "texture": "albedo.png",
+  "layout": "positions f32x3, normals f32x3, uv f32x2, bones i32x4, weights f32x4, indices i32x3",
+  "height": 1.5221280286233894,
+  "lowest": 0.007149448377490403,
+  "reference_height": 1.68,
+  "landmarks": {
+    "tip": 0.7688888888888888,
+    "arm_y": 1.3333333333333333,
+    "armpit": 0.2288888888888889,
+    "pit_y": 1.2755555555555556,
+    "crotch": 0.7288888888888889,
+    "neck_y": 1.4313333333333333,
+    "knee": 0.47879999999999995,
+    "ankle": 0.08064,
+    "leg_x": [
+      0.11222222222222222,
+      0.11888888888888889,
+      0.14555555555555555
+    ]
+  }
+}

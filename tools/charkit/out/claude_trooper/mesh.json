@@ -1,0 +1,222 @@
+{
+  "name": "claude_trooper",
+  "vertex_count": 7443,
+  "triangle_count": 10079,
+  "layout": "positions f32x3, normals f32x3, tangents f32x4, uv f32x2, bones i32x4, weights f32x4, indices i32x3",
+  "maps": [
+    "albedo.png",
+    "normal.png",
+    "roughness.png"
+  ],
+  "bones": [
+    "Hips",
+    "Spine",
+    "Spine1",
+    "Spine2",
+    "Head",
+    "LeftArm",
+    "LeftForeArm",
+    "LeftHand",
+    "RightArm",
+    "RightForeArm",
+    "RightHand",
+    "LeftUpLeg",
+    "LeftLeg",
+    "LeftFoot",
+    "RightUpLeg",
+    "RightLeg",
+    "RightFoot"
+  ],
+  "height": 1.6,
+  "parts": [
+    {
+      "name": "body",
+      "first": 0,
+      "count": 9364
+    },
+    {
+      "name": "backpack",
+      "first": 9364,
+      "count": 715
+    }
+  ],
+  "landmarks": {
+    "hip": [
+      0.135,
+      0.676
+    ],
+    "shoulder": [
+      0.238,
+      1.093,
+      0.004
+    ],
+    "wrist_x": 0.598,
+    "head_y": 1.253,
+    "arm_radius": 0.081,
+    "leg_radius": 0.12
+  },
+  "rig": {
+    "bone_scale": {
+      "LeftUpLeg": 0.6932,
+      "RightUpLeg": 0.6932,
+      "LeftArm": 0.6409,
+      "RightArm": 0.6409
+    },
+    "bone_shift": {
+      "LeftUpLeg": [
+        0.0529,
+        0.0,
+        0.0
+      ],
+      "LeftArm": [
+        0.0864,
+        -0.0484,
+        0.075
+      ],
+      "RightUpLeg": [
+        -0.0529,
+        0.0,
+        0.0
+      ],
+      "RightArm": [
+        -0.0864,
+        -0.0484,
+        0.075
+      ]
+    },
+    "hips_offset": [
+      0.0,
+      -0.2992,
+      -0.0155
+    ],
+    "hips_height_scale": 0.7131,
+    "stride_scale": 0.6932
+  },
+  "design_joints": {
+    "Hips": [
+      0.0,
+      0.7435,
+      0.0
+    ],
+    "Spine": [
+      0.0,
+      0.8454,
+      0.0014
+    ],
+    "Spine1": [
+      0.0,
+      0.9443,
+      -0.0133
+    ],
+    "Spine2": [
+      0.0,
+      1.0365,
+      -0.0271
+    ],
+    "Neck": [
+      0.0,
+      1.2039,
+      -0.0475
+    ],
+    "Head": [
+      0.0,
+      1.3001,
+      -0.0307
+    ],
+    "HeadTop_End": [
+      0.0,
+      1.5205,
+      0.0443
+    ],
+    "RightShoulder": [
+      -0.0457,
+      1.1467,
+      -0.0487
+    ],
+    "RightArm": [
+      -0.238,
+      1.093,
+      0.004
+    ],
+    "RightForeArm": [
+      -0.4164,
+      1.093,
+      0.004
+    ],
+    "RightHand": [
+      -0.598,
+      1.093,
+      0.004
+    ],
+    "LeftShoulder": [
+      0.0457,
+      1.1467,
+      -0.0487
+    ],
+    "LeftArm": [
+      0.238,
+      1.093,
+      0.004
+    ],
+    "LeftForeArm": [
+      0.4164,
+      1.093,
+      0.004
+    ],
+    "LeftHand": [
+      0.598,
+      1.093,
+      0.004
+    ],
+    "RightUpLeg": [
+      -0.135,
+      0.676,
+      -0.016
+    ],
+    "RightLeg": [
+      -0.135,
+      0.3684,
+      -0.0136
+    ],
+    "RightFoot": [
+      -0.135,
+      0.0605,
+      -0.0346
+    ],
+    "RightToeBase": [
+      -0.135,
+      -0.0,
+      0.0396
+    ],
+    "RightToe_End": [
+      -0.135,
+      -0.0,
+      0.1039
+    ],
+    "LeftUpLeg": [
+      0.135,
+      0.676,
+      -0.016
+    ],
+    "LeftLeg": [
+      0.135,
+      0.3684,
+      -0.0136
+    ],
+    "LeftFoot": [
+      0.135,
+      0.0605,
+      -0.0346
+    ],
+    "LeftToeBase": [
+      0.135,
+      -0.0,
+      0.0396
+    ],
+    "LeftToe_End": [
+      0.135,
+      -0.0,
+      0.1039
+    ]
+  }
+}

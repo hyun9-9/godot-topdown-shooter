@@ -1,0 +1,68 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/character_select.gd" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/main.tscn" id="2"]
+[ext_resource type="PackedScene" path="res://scenes/codex_scout.tscn" id="3"]
+[ext_resource type="PackedScene" path="res://scenes/claude_trooper.tscn" id="4"]
+[ext_resource type="PackedScene" path="res://scenes/base_male.tscn" id="5"]
+[ext_resource type="PackedScene" path="res://scenes/base_female.tscn" id="6"]
+[ext_resource type="PackedScene" path="res://scenes/codex_male.tscn" id="7"]
+[ext_resource type="PackedScene" path="res://scenes/codex_female.tscn" id="8"]
+
+[node name="CharacterSelect" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("1")
+character_names = PackedStringArray("Tactical Soldier", "Codex Scout", "Claude Trooper", "Base Male", "Base Female", "Codex Male", "Codex Female")
+game_scenes = Array[PackedScene]([ExtResource("2"), ExtResource("3"), ExtResource("4"), ExtResource("5"), ExtResource("6"), ExtResource("7"), ExtResource("8")])
+
+[node name="Background" type="ColorRect" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(0.047, 0.074, 0.086, 1)
+
+[node name="Content" type="VBoxContainer" parent="."]
+anchor_left = 0.055
+anchor_top = 0.045
+anchor_right = 0.945
+anchor_bottom = 0.955
+theme_override_constants/separation = 16
+
+[node name="Title" type="Label" parent="Content"]
+text = "Select character"
+theme_override_font_sizes/font_size = 36
+
+[node name="Cards" type="GridContainer" parent="Content"]
+unique_name_in_owner = true
+size_flags_vertical = 3
+columns = 4
+theme_override_constants/h_separation = 16
+theme_override_constants/v_separation = 12
+
+[node name="Library" type="HBoxContainer" parent="Content"]
+theme_override_constants/separation = 12
+
+[node name="Workshop" type="Button" parent="Content/Library"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(200, 42)
+text = "Character Workshop"
+
+[node name="Saved" type="OptionButton" parent="Content/Library"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(200, 42)
+tooltip_text = "Choose a saved character"
+
+[node name="Spacer" type="Control" parent="Content/Library"]
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="Deploy" type="Button" parent="Content/Library"]
+unique_name_in_owner = true
+size_flags_horizontal = 8
+custom_minimum_size = Vector2(250, 52)
+theme_override_font_sizes/font_size = 19
+text = "Start"
