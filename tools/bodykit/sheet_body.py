@@ -21,9 +21,12 @@
 
 좌표: 왼쪽 +X, 위 +Y, 앞 +Z, 단위 m. "그림 좌표"는 발바닥이 y = 0인 T-포즈의 실제 사람 비율이다.
 """
+import importlib.util
 import json
 import math
 import os
+import shutil
+import subprocess
 import sys
 
 import cv2
@@ -43,7 +46,8 @@ OUT = os.path.join(HERE, "out")
 SRC = os.path.join(HERE, "src")
 HEIGHT = {"male": 1.80, "female": 1.68}   # 그림 속 인물의 키(m). 굵기의 기준이 된다
 VOXEL = 0.006
-TRIANGLES = 4000
+TRIANGLES = 4000                          # Blender가 없을 때
+QUADS = 3200                              # Blender로 깔 사각형 면의 수 (삼각형으로는 두 배)
 TEXTURE = 1024
 WEIGHT_SOFTNESS = 0.022
 
@@ -349,6 +353,33 @@ def to_design(points, bones, weights, table, names):
     return result
 
 
+RELAX = {"Leg": 0.15, "ForeArm": 0.10, "Hand": 0.07, "Foot": 0.08}   # 관절 이름: 다듬을 반경(m, 설계 자세)
+
+
+def relax_joints(design, faces, rounds=10):
+    """설계 자세에서 무릎, 팔꿈치, 손목, 발목 둘레를 문질러 편다.
+
+    팔다리를 짧게 줄이면 원래 형상의 굴곡(무릎뼈, 종아리 위쪽)이 한곳에 몰려 혹처럼 보인다.
+    관절에 가까울수록 세게, 반경 밖은 그대로 둔다.
+    """
+    strength = np.zeros(len(design))
+    for side in ("Left", "Right"):
+        for name, radius in RELAX.items():
+            distance = np.linalg.norm(design - DESIGN[side + name], axis=1)
+            strength = np.maximum(strength, np.clip(1.0 - distance / radius, 0.0, 1.0))
+    strength = (strength * strength * (3 - 2 * strength))[:, None] * 0.6
+    edges = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    edges = np.unique(np.sort(edges, axis=1), axis=0)
+    degree = np.bincount(edges.ravel(), minlength=len(design))[:, None]
+    result = design.copy()
+    for _ in range(rounds):
+        total = np.zeros_like(result)
+        np.add.at(total, edges[:, 0], result[edges[:, 1]])
+        np.add.at(total, edges[:, 1], result[edges[:, 0]])
+        result += strength * (total / degree - result)
+    return result
+
+
 def skin_weights(points, J, mark, names):
     """꼭짓점마다 뼈 4개와 가중치 (그림 좌표에서 계산). 몸의 구역마다 따라갈 수 있는 뼈를 제한한다."""
     def v(x, y, z):
@@ -478,6 +509,36 @@ def render(positions, faces, colors_at, view, size=640):
     return (np.clip(image, 0, 1) * 255).astype(np.uint8)
 
 
+def blender_mesh(full_v, full_f, J, names, folder):
+    """Blender로 면을 새로 깔고 가중치를 준다 (blender_body.py). Blender가 없으면 None.
+
+    찾는 순서: 환경 변수 BLENDER(실행 파일 경로), PATH의 blender, 이 파이썬의 bpy 모듈.
+    """
+    script = os.path.join(HERE, "blender_body.py")
+    program = os.environ.get("BLENDER") or shutil.which("blender")
+    if program:
+        command = [program, "--background", "--python", script, "--"]
+    elif importlib.util.find_spec("bpy"):
+        command = [sys.executable, script]
+    else:
+        return None
+    os.makedirs(folder, exist_ok=True)
+    source, target = os.path.join(folder, "blender_in.npz"), os.path.join(folder, "blender_out.npz")
+    joint_names = sorted(J)
+    np.savez(source, verts=full_v, faces=full_f, joint_names=np.array(joint_names), joint_positions=np.array([J[n] for n in joint_names]),
+             bone_names=np.array(names), faces_target=np.int64(QUADS))
+    done = subprocess.run(command + [source, target], capture_output=True, text=True)
+    for line in done.stdout.splitlines():
+        if "[Blender" in line:
+            print(line)
+    if done.returncode != 0 or not os.path.exists(target):
+        sys.exit("Blender 단계 실패:\n" + done.stdout[-1500:] + done.stderr[-1500:])
+    out = np.load(target)
+    os.remove(source)
+    os.remove(target)
+    return out["verts"], out["faces"], out["bones"], out["weights"]
+
+
 def main(sex):
     height = HEIGHT[sex]
     views = {name: View(os.path.join(SRC, sex, name + ".png"), height) for name in ("front", "left", "back", "right")}
@@ -513,14 +574,22 @@ def main(sex):
         mark["tip"], mark["arm_y"], mark["armpit"], mark["pit_y"], mark["crotch"], mark["neck_y"],
         ", ".join("%.3f" % x for x in mark["leg_x"])))
     J = reference_joints(mark, height)
-    verts, faces = fast_simplification.simplify(full_v.astype(np.float32), full_f.astype(np.int32), target_count=TRIANGLES)
-    verts, faces = np.asarray(verts, dtype=np.float64), np.asarray(faces, dtype=np.int64)
-
-    print("[3] 가중치와 체형 맞춤")
     table = bone_table(J, mark)
     names = list(table.keys())
-    bones, weights = skin_weights(verts, J, mark, names)
+    made = blender_mesh(full_v, full_f, J, names, os.path.join(OUT, sex))
+    if made is not None:
+        verts, faces, bones, weights = made
+        tool = "Blender"
+    else:
+        tool = "simplify"
+        print("  Blender를 찾지 못해 단순화와 거리 가중치로 만든다")
+        verts, faces = fast_simplification.simplify(full_v.astype(np.float32), full_f.astype(np.int32), target_count=TRIANGLES)
+        verts, faces = np.asarray(verts, dtype=np.float64), np.asarray(faces, dtype=np.int64)
+        bones, weights = skin_weights(verts, J, mark, names)
+
+    print("[3] 체형 맞춤")
     design = to_design(verts, bones, weights, table, names)
+    design = relax_joints(design, faces)
     for label, (p_r, c_r, p_d, c_d, _) in table.items():
         if c_r is not None and label in ("Spine", "LeftArm", "LeftForeArm", "LeftUpLeg", "LeftLeg", "Neck"):
             print("  %-12s 길이 %.3f -> %.3f m (%.2f배)" % (label, np.linalg.norm(c_r - p_r), np.linalg.norm(c_d - p_d),
@@ -560,7 +629,7 @@ def main(sex):
     with open(os.path.join(folder, "mesh.bin"), "wb") as f:
         for array, kind in ((positions, "<f4"), (normals, "<f4"), (uv, "<f4"), (bones[mapping], "<i4"), (weights[mapping], "<f4"), (uv_faces, "<i4")):
             f.write(np.ascontiguousarray(array).astype(kind).tobytes())
-    json.dump(dict(name=sex, shape_source=source, vertex_count=len(positions), triangle_count=len(uv_faces), bones=names, texture="albedo.png",
+    json.dump(dict(name=sex, shape_source=source, mesh_tool=tool, vertex_count=len(positions), triangle_count=len(uv_faces), bones=names, texture="albedo.png",
                    layout="positions f32x3, normals f32x3, uv f32x2, bones i32x4, weights f32x4, indices i32x3",
                    height=float(positions[:, 1].max()), lowest=float(positions[:, 1].min()),
                    reference_height=height, landmarks={k: (v if isinstance(v, list) else float(v)) for k, v in mark.items()}),

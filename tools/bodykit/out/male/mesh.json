@@ -1,8 +1,9 @@
 {
   "name": "male",
   "shape_source": "Hunyuan3D-2mv",
-  "vertex_count": 2938,
-  "triangle_count": 4000,
+  "mesh_tool": "Blender",
+  "vertex_count": 3830,
+  "triangle_count": 5814,
   "bones": [
     "Hips",
     "Spine",
@@ -27,8 +28,8 @@
   ],
   "texture": "albedo.png",
   "layout": "positions f32x3, normals f32x3, uv f32x2, bones i32x4, weights f32x4, indices i32x3",
-  "height": 1.5216123141145836,
-  "lowest": -0.0018646473325038965,
+  "height": 1.5199111356735213,
+  "lowest": -5.329572964218876e-05,
   "reference_height": 1.8,
   "landmarks": {
     "tip": 0.8777777777777778,

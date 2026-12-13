@@ -39,9 +39,9 @@ func _run() -> void:
 	for item in [["male", male], ["female", female]]:
 		var arrays: Array = item[1].surface_get_arrays(0)
 		var triangles: int = arrays[Mesh.ARRAY_INDEX].size() / 3
-		_check(item[0] + ": body mesh", triangles <= 4000 and arrays[Mesh.ARRAY_TEX_UV].size() == arrays[Mesh.ARRAY_VERTEX].size()
+		_check(item[0] + ": body mesh", triangles <= 6500 and arrays[Mesh.ARRAY_TEX_UV].size() == arrays[Mesh.ARRAY_VERTEX].size()
 			and item[1].get_meta("bones").size() == 20 and load("res://assets/character/body/%s_albedo.res" % item[0]) is Texture2D,
-			"%d vertices, %d of 4000 triangles" % [arrays[Mesh.ARRAY_VERTEX].size(), triangles])
+			"%d vertices, %d of 6500 triangles" % [arrays[Mesh.ARRAY_VERTEX].size(), triangles])
 	_check("presets readable", Assembly.read_preset("res://assets/character/presets/base_male.json").get("body") == "male"
 		and Assembly.read_preset("res://assets/character/presets/base_female.json").get("body") == "female"
 		and Assembly.read_preset("res://assets/character/presets/missing.json").is_empty())

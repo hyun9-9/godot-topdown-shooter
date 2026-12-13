@@ -1,8 +1,9 @@
 {
   "name": "female",
   "shape_source": "Hunyuan3D-2mv",
-  "vertex_count": 2805,
-  "triangle_count": 4000,
+  "mesh_tool": "Blender",
+  "vertex_count": 3473,
+  "triangle_count": 5254,
   "bones": [
     "Hips",
     "Spine",
@@ -27,8 +28,8 @@
   ],
   "texture": "albedo.png",
   "layout": "positions f32x3, normals f32x3, uv f32x2, bones i32x4, weights f32x4, indices i32x3",
-  "height": 1.5221280286233894,
-  "lowest": 0.007149448377490403,
+  "height": 1.5216398859659814,
+  "lowest": 0.010388559273494635,
   "reference_height": 1.68,
   "landmarks": {
     "tip": 0.7688888888888888,
