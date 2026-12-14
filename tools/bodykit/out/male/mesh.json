@@ -2,7 +2,7 @@
   "name": "male",
   "shape_source": "Hunyuan3D-2mv",
   "mesh_tool": "Blender",
-  "vertex_count": 4509,
+  "vertex_count": 4479,
   "triangle_count": 6242,
   "bones": [
     "Hips",

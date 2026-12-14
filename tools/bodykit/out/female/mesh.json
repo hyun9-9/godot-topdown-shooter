@@ -2,7 +2,7 @@
   "name": "female",
   "shape_source": "Hunyuan3D-2mv",
   "mesh_tool": "Blender",
-  "vertex_count": 4187,
+  "vertex_count": 4190,
   "triangle_count": 5744,
   "bones": [
     "Hips",

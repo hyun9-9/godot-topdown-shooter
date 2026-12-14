@@ -32,6 +32,16 @@ func _extreme(highest: bool) -> int:
 	return selected
 
 
+var left_wrist := Vector3.ZERO
+var right_wrist := Vector3.ZERO
+
+
+## 모디파이어가 끝난 순간의 손목 위치 (그 뒤에는 포즈가 되돌려진다)
+func _record_hands() -> void:
+	left_wrist = sk.global_transform * sk.get_bone_global_pose(sk.find_bone("mixamorig_LeftHand")).origin
+	right_wrist = sk.global_transform * sk.get_bone_global_pose(sk.find_bone("mixamorig_RightHand")).origin
+
+
 func _run() -> void:
 	# 1) 몸 메시: 삼각형 예산 안이고 UV와 뼈 이름을 갖고 있다
 	var male: ArrayMesh = load("res://assets/character/body/male.res")
@@ -72,6 +82,24 @@ func _run() -> void:
 			"%d meshes, %d triangles" % [shown, total])
 		_check(sex + ": character triangle budget", total <= 12000, "%d of 12000" % total)
 		_check(sex + ": rifle kept", ch.rifle.get_node("Visual").mesh != null and ch.rifle.is_visible_in_tree())
+
+		# 1-2) 두 손이 총의 잡는 자리에 붙어 있다: 겨눴을 때와 총을 내렸을 때
+		var hands: Node = assembly.hands
+		_check(sex + ": weapon hands attached", hands != null and hands.get_parent() == sk and ch.rifle_offset.is_equal_approx(-hands.grip("Right").origin),
+			"rifle offset %s" % ch.rifle_offset.snapped(Vector3.ONE * 0.001))
+		if hands:
+			hands.modification_processed.connect(_record_hands)
+			await _reset()
+			await _steps(20)
+			var aimed: float = (ch.rifle.global_transform * hands.grip("Left").origin).distance_to(left_wrist)
+			var held: float = (ch.rifle.global_transform * hands.grip("Right").origin).distance_to(right_wrist)
+			_check(sex + ": hands on the rifle", aimed < 0.02 and held < 0.02, "left wrist %.3fm, right wrist %.3fm from their grips" % [aimed, held])
+			ch.lower_delay = 0.1
+			await _steps(90)
+			var carried: float = (ch.rifle.global_transform * hands.grip("Left").origin).distance_to(left_wrist)
+			_check(sex + ": hands stay on the lowered rifle", ch.lowered > 0.9 and carried < 0.03, "lowered %.2f, left wrist %.3fm from its grip" % [ch.lowered, carried])
+			ch.lower_delay = 1e6
+			hands.modification_processed.disconnect(_record_hands)
 
 		# 2) 땅에 서 있고 키가 맞다
 		await _reset()

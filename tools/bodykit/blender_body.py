@@ -18,7 +18,7 @@ sheet_body.py가 부른다. 직접 돌릴 때:
  3. QuadriFlow로 사각형 면을 새로 깐다. 팔다리를 고리 모양으로 감는 면이 되어 관절이 접힐 때 덜 찌그러진다
     (QuadriFlow가 메시를 거절하면 1의 복셀 크기를 바꿔 다시 한다)
  4. 손을 잘라 내고 손가락이 갈라진 손을 Skin 모디파이어로 따로 만든다 (뼈 이름에 손가락이 있을 때)
- 5. 뼈대를 세우고 Blender의 자동 가중치(bone heat)를 준 뒤, 꼭짓점마다 뼈 4개로 줄인다
+ 5. 뼈대를 세우고 몸에는 Blender의 자동 가중치(bone heat)를 준 뒤 꼭짓점마다 뼈 4개로 줄인다. 손은 가장 가까운 손가락 뼈를 따르게 한다
 """
 import re
 import sys
@@ -123,6 +123,38 @@ def build_hand(side, joints):
     bm.to_mesh(hand.data)
     bm.free()
     return hand
+
+
+def hand_weights(hand, side, joints, bone_names, falloff=0.002):
+    """손의 가중치: 꼭짓점에서 가장 가까운 뼈(선분)를 따르고, 마디 근처에서는 이웃 뼈와 섞는다.
+
+    자동 가중치(bone heat)는 대롱이 겹친 손에서 일부 손가락 뼈를 건너뛰는 일이 있어서 손에는 쓰지 않는다.
+    Hand 뼈는 손목에서 네 손가락의 첫 마디로 가는 선분 넷으로 본다 (손바닥 전체).
+    """
+    points = np.array([v.co[:] for v in hand.data.vertices])
+    used, distance = [], []
+    for i, name in enumerate(bone_names):
+        which, base = split(name)
+        if which != side or not (base.startswith("Hand") or base == "ForeArm"):
+            continue
+        if base == "Hand":
+            segments = [(joints[name], joints["%sHand%s1" % (side, finger)]) for finger in ("Index", "Middle", "Ring", "Pinky")]
+        else:
+            segments = [(joints[name], joints[side + child_of(base)])]
+        best = np.full(len(points), np.inf)
+        for a, b in segments:
+            a, b = np.array(a[:]), np.array(b[:])
+            t = np.clip(((points - a) @ (b - a)) / max(float((b - a) @ (b - a)), 1e-12), 0.0, 1.0)
+            best = np.minimum(best, np.linalg.norm(points - (a + t[:, None] * (b - a)), axis=1))
+        used.append(i)
+        distance.append(best)
+    distance = np.array(distance).T
+    share = np.exp(-(distance - distance.min(axis=1, keepdims=True)) / falloff)
+    pick = np.argsort(-share, axis=1)[:, :4]
+    top = np.take_along_axis(share, pick, axis=1)
+    top[top < 0.02] = 0.0
+    top /= top.sum(axis=1, keepdims=True)
+    return np.array(used)[pick], top
 
 
 def read_weights(obj, bone_names):
@@ -253,16 +285,15 @@ def main(source, target):
 
     all_verts, all_faces, all_bones, all_weights, offset = [], [], [], [], 0
     for part in parts:
-        bpy.ops.object.select_all(action="DESELECT")
-        part.select_set(True)
-        armature.select_set(True)
-        bpy.context.view_layer.objects.active = armature
-        bpy.ops.object.parent_set(type="ARMATURE_AUTO")
-        order, top = read_weights(part, bone_names)
-        if part is not body:                                    # 손은 팔뚝 아래쪽 뼈만 따른다
-            allowed = np.array([split(n)[0] == split(part.name)[0] and (split(n)[1].startswith("Hand") or split(n)[1] == "ForeArm") for n in bone_names])
-            top = np.where(allowed[order], top, 0.0)
-            top /= top.sum(axis=1, keepdims=True)
+        if part is body:
+            bpy.ops.object.select_all(action="DESELECT")
+            part.select_set(True)
+            armature.select_set(True)
+            bpy.context.view_layer.objects.active = armature
+            bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+            order, top = read_weights(part, bone_names)
+        else:
+            order, top = hand_weights(part, split(part.name)[0], joints, bone_names)
         all_verts.append(np.array([v.co[:] for v in part.data.vertices]))
         all_faces.append(np.array(triangles_of(part), dtype=np.int64) + offset)
         all_bones.append(order)

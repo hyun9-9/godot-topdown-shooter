@@ -6,6 +6,7 @@ extends Node
 
 const SoldierPose := preload("res://tools/soldier_pose.gd")
 const LAYER_SHADER := preload("res://shaders/character_layer.gdshader")
+const WeaponHands := preload("res://scripts/weapon_hands.gd")
 const BODY_DIR := "res://assets/character/body/"
 const HAIR_DIR := "res://assets/character/hair/"
 const MASK_SLOTS: Array[StringName] = [&"mask_a", &"mask_b", &"mask_c", &"mask_d", &"mask_e", &"mask_f"]
@@ -13,15 +14,15 @@ const MASK_SLOTS: Array[StringName] = [&"mask_a", &"mask_b", &"mask_c", &"mask_d
 ## 캐릭터 정의 파일. 예: res://assets/character/presets/base_male.json
 @export_file("*.json") var preset_path: String
 @export var skeleton_path := NodePath("../Character/Model/Skeleton3D")
-## 오른손 뼈(손목) 기준 소총 중심의 위치 (오른쪽, 위, 앞쪽이 -Z). 손가락이 권총 손잡이를 감싸는 자리.
-## 맨몸은 손이 실제 크기라서 Tactical Soldier의 값(0, 0.03, -0.25)으로는 손이 총몸 속에 묻힌다.
-## 캐릭터 정의의 "rifle_offset": [x, y, z]로 바꿀 수 있다.
-@export var rifle_offset := Vector3(0.0, 0.1, -0.23)
+## 들고 있는 총의 정의 (assets/weapons/<이름>.json). 캐릭터 정의의 "weapon"으로 바꿀 수 있다.
+## 두 손을 그 총의 잡는 자리에 붙인다 (scripts/weapon_hands.gd).
+@export var weapon := "rifle"
 
 var preset: Dictionary
 var skeleton: Skeleton3D
 var body: MeshInstance3D
 var hair: MeshInstance3D
+var hands: SkeletonModifier3D
 var _design: Array[Transform3D]
 
 
@@ -35,10 +36,7 @@ func _ready() -> void:
 	for child in skeleton.get_children():
 		if child is MeshInstance3D:
 			child.visible = false          # Tactical Soldier의 모듈과 X Bot 메시
-	var grip = preset.get("rifle_offset")
-	var character := skeleton.get_parent().get_parent()
-	if "rifle_offset" in character:
-		character.rifle_offset = Vector3(grip[0], grip[1], grip[2]) if grip is Array and grip.size() == 3 else rifle_offset
+	_attach_hands(str(preset.get("weapon", weapon)))
 	var sex := str(preset.get("body", "male"))
 	body = _attach("Body", load(BODY_DIR + sex + ".res"))
 	if body == null:
@@ -52,6 +50,23 @@ func _ready() -> void:
 		hair = _attach("Hair", load(HAIR_DIR + style + ".res"))
 		if hair:
 			hair.material_override = layer_material(Color(str(preset.get("hair_color", "#3a2a20"))), 0.7)
+
+
+## 두 손을 총에 붙이는 모디파이어를 뼈대 맨 뒤에 단다 (조준 오프셋이 끝난 뒤에 돌아야 한다).
+func _attach_hands(weapon_name: String) -> void:
+	var character := skeleton.get_parent().get_parent()
+	var definition := WeaponHands.read_weapon(weapon_name)
+	if definition.is_empty() or not character.has_node("Rifle"):
+		push_warning("Weapon definition not found: " + weapon_name)
+		return
+	hands = WeaponHands.new()
+	hands.name = "WeaponHands"
+	hands.rifle = character.get_node("Rifle")
+	skeleton.add_child(hands)
+	if not hands.set_weapon(definition):
+		push_error("Weapon definition is incomplete: " + weapon_name)
+		hands.queue_free()
+		hands = null
 
 
 static func read_preset(path: String) -> Dictionary:
