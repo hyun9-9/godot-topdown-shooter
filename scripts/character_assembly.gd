@@ -13,6 +13,10 @@ const MASK_SLOTS: Array[StringName] = [&"mask_a", &"mask_b", &"mask_c", &"mask_d
 ## 캐릭터 정의 파일. 예: res://assets/character/presets/base_male.json
 @export_file("*.json") var preset_path: String
 @export var skeleton_path := NodePath("../Character/Model/Skeleton3D")
+## 오른손 뼈(손목) 기준 소총 중심의 위치 (오른쪽, 위, 앞쪽이 -Z). 손가락이 권총 손잡이를 감싸는 자리.
+## 맨몸은 손이 실제 크기라서 Tactical Soldier의 값(0, 0.03, -0.25)으로는 손이 총몸 속에 묻힌다.
+## 캐릭터 정의의 "rifle_offset": [x, y, z]로 바꿀 수 있다.
+@export var rifle_offset := Vector3(0.0, 0.1, -0.23)
 
 var preset: Dictionary
 var skeleton: Skeleton3D
@@ -31,6 +35,10 @@ func _ready() -> void:
 	for child in skeleton.get_children():
 		if child is MeshInstance3D:
 			child.visible = false          # Tactical Soldier의 모듈과 X Bot 메시
+	var grip = preset.get("rifle_offset")
+	var character := skeleton.get_parent().get_parent()
+	if "rifle_offset" in character:
+		character.rifle_offset = Vector3(grip[0], grip[1], grip[2]) if grip is Array and grip.size() == 3 else rifle_offset
 	var sex := str(preset.get("body", "male"))
 	body = _attach("Body", load(BODY_DIR + sex + ".res"))
 	if body == null:

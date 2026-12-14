@@ -311,8 +311,8 @@ def build_volume(front, side, mark, height):
     return ndimage.gaussian_filter(occupancy, 1.3), lo
 
 
-# 손은 벙어리장갑처럼 한 덩어리라서 네 손가락은 가운뎃손가락 뼈를, 엄지는 엄지 뼈를 따르게 한다
-FINGERS = ["HandMiddle1", "HandMiddle2", "HandMiddle3", "HandThumb1", "HandThumb2", "HandThumb3"]
+# 손가락마다 마디 세 개 (끝마디 뒤의 4번은 뼈의 끝점으로만 쓴다)
+FINGERS = ["Hand%s%d" % (finger, k) for finger in ("Thumb", "Index", "Middle", "Ring", "Pinky") for k in (1, 2, 3)]
 
 
 def bone_table(J, mark):
@@ -366,7 +366,7 @@ def to_design(points, bones, weights, table, names):
 RELAX = {"Leg": 0.15, "ForeArm": 0.10, "Hand": 0.07, "Foot": 0.08}   # 관절 이름: 다듬을 반경(m, 설계 자세)
 
 
-def relax_joints(design, faces, rounds=10):
+def relax_joints(design, faces, allowed, rounds=10):
     """설계 자세에서 무릎, 팔꿈치, 손목, 발목 둘레를 문질러 편다.
 
     팔다리를 짧게 줄이면 원래 형상의 굴곡(무릎뼈, 종아리 위쪽)이 한곳에 몰려 혹처럼 보인다.
@@ -377,6 +377,7 @@ def relax_joints(design, faces, rounds=10):
         for name, radius in RELAX.items():
             distance = np.linalg.norm(design - DESIGN[side + name], axis=1)
             strength = np.maximum(strength, np.clip(1.0 - distance / radius, 0.0, 1.0))
+    strength[~allowed] = 0.0                                     # 따로 만든 손은 그대로 둔다
     strength = (strength * strength * (3 - 2 * strength))[:, None] * 0.6
     edges = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
     edges = np.unique(np.sort(edges, axis=1), axis=0)
@@ -481,7 +482,7 @@ class Conform:
         return f0 + (horizontal - x0) * (f1 - f0) / np.maximum(x1 - x0, 1e-6), np.interp(y, self.from_y, self.to_y)
 
 
-def project_colors(points, normals, views, maps, conform):
+def project_colors(points, normals, views, maps, conform, forced=None):
     """점마다 네 그림에서 색을 받는다. 그 방향에서 몸의 다른 부분에 가려진 점은 그 그림을 건너뛴다.
 
     그림을 비스듬히 보는 점은 윤곽선의 어두운 색을 받기 쉽다. 그래서 그림을 똑바로 보는 점(믿을 만한 점)의 색을 따로 모아 두고,
@@ -502,11 +503,48 @@ def project_colors(points, normals, views, maps, conform):
     color[known] = total[known] / weight[known, None]
     sure = known & (best > 0.6)
     trust = np.where(known, np.clip((best - 0.35) / 0.25, 0.0, 1.0), 0.0)
+    if forced is not None:                                       # 따로 만든 손: 그림의 손과 모양이 달라 그림에서 읽지 않는다
+        trust[forced] = 0.0
+        sure &= ~forced
     need = trust < 1.0
     if need.any() and sure.any():
-        _, near = cKDTree(points[sure]).query(points[need], k=12)
-        fill = np.median(color[sure][near], axis=1)
+        # 안 보이는 면에서 앞뒤 그림의 무늬를 이어 간다: 그 면과 그림 평면(XY)이 함께 갖는 방향의 좌표가 같은 점을 찾는다.
+        # 어깨 위(법선이 위)는 X가 같은 점, 허벅지 안쪽(법선이 옆)은 높이가 같은 점. 그래야 어깨를 넘어가는 끈이 톱니 없이 이어진다.
+        shared = np.cross(normals[need], [0.0, 0.0, 1.0])
+        length = np.linalg.norm(shared, axis=1, keepdims=True)
+        shared = np.where(length > 0.3, shared / np.maximum(length, 1e-9), 0.0)
+        source, colors = points[sure], color[sure]
+        fill = np.zeros((int(need.sum()), 3))
+        targets = points[need]
+        for start in range(0, len(targets), 20000):               # 가까운 후보 32개 중에서 그 방향의 좌표가 가장 가까운 5개
+            part = slice(start, start + 20000)
+            _, near = cKDTree(source).query(targets[part], k=32)
+            delta = source[near] - targets[part][:, None, :]
+            along = (delta * shared[part][:, None, :]).sum(axis=2)
+            score = along ** 2 + 0.06 * ((delta ** 2).sum(axis=2) - along ** 2)
+            best5 = np.take_along_axis(near, np.argsort(score, axis=1)[:, :5], axis=1)
+            fill[part] = np.median(colors[best5], axis=1)
         color[need] = trust[need, None] * color[need] + (1 - trust[need, None]) * fill
+    if forced is not None and forced.any() and sure.any():       # 따로 만든 손: 손목 둘레의 피부색 한 가지로 칠한다 (얼룩이 지지 않게)
+        tree = cKDTree(points[sure])
+        for sign in (1.0, -1.0):
+            side = forced & (points[:, 0] * sign > 0)
+            if side.any():
+                wrist = points[side][np.argmin(points[side, 0] * sign)]
+                _, near = tree.query(wrist, k=min(3000, int(sure.sum())))
+                color[side] = np.median(color[sure][near], axis=0)
+    # 위를 보는 면(어깨 위, 승모근)은 그림에서 아주 비스듬히 읽혀 무늬의 가장자리가 톱니처럼 된다. 둘레 2cm쯤의 중앙값으로 고른다.
+    upward = normals[:, 1] > 0.35
+    if forced is not None:
+        upward &= ~forced
+    if upward.any():
+        some = np.arange(0, len(points), 6)                      # 여섯 칸에 하나만 써서 60개가 반경 2cm쯤이 되게 한다
+        tree = cKDTree(points[some])
+        for _ in range(2):
+            _, near = tree.query(points[upward], k=60)
+            color[upward] = np.median(color[some][near], axis=1)
+    if os.environ.get("BODYKIT_DEBUG"):
+        np.savez(os.environ["BODYKIT_DEBUG"], points=points, normals=normals, color=color, best=best, trust=trust, known=known)
     return color, known
 
 
@@ -560,7 +598,7 @@ def blender_mesh(full_v, full_f, J, names, folder):
     out = np.load(target)
     os.remove(source)
     os.remove(target)
-    return out["verts"], out["faces"], out["bones"], out["weights"]
+    return out["verts"], out["faces"], out["bones"], out["weights"], int(out["hand_start"])
 
 
 def main(sex):
@@ -602,10 +640,11 @@ def main(sex):
     names = list(table.keys())
     made = blender_mesh(full_v, full_f, J, names, os.path.join(OUT, sex))
     if made is not None:
-        verts, faces, bones, weights = made
+        verts, faces, bones, weights, hand_start = made
         tool = "Blender"
     else:
         tool = "simplify"
+        hand_start = None
         print("  Blender를 찾지 못해 단순화와 거리 가중치로 만든다")
         verts, faces = fast_simplification.simplify(full_v.astype(np.float32), full_f.astype(np.int32), target_count=TRIANGLES)
         verts, faces = np.asarray(verts, dtype=np.float64), np.asarray(faces, dtype=np.int64)
@@ -613,7 +652,10 @@ def main(sex):
 
     print("[3] 체형 맞춤")
     design = to_design(verts, bones, weights, table, names)
-    design = relax_joints(design, faces)
+    made_hand = np.zeros(len(verts), dtype=bool)                 # Blender에서 따로 만든 손의 꼭짓점
+    if hand_start is not None:
+        made_hand[hand_start:] = True
+    design = relax_joints(design, faces, ~made_hand)
     for label, (p_r, c_r, p_d, c_d, _) in table.items():
         if c_r is not None and label in ("Spine", "LeftArm", "LeftForeArm", "LeftUpLeg", "LeftLeg", "Neck"):
             print("  %-12s 길이 %.3f -> %.3f m (%.2f배)" % (label, np.linalg.norm(c_r - p_r), np.linalg.norm(c_d - p_d),
@@ -638,7 +680,9 @@ def main(sex):
     texel_n /= np.linalg.norm(texel_n, axis=1, keepdims=True) + 1e-12
     cloud = surface_points(full_v, full_f, 3_000_000)
     conform = {name: Conform(silhouette(cloud, name, height), views[name], mark, drawn, height) for name in DIRECTIONS}
-    color, known = project_colors(texel_p, texel_n, views, depth_maps(full_v, full_f), conform)
+    texel_hand = made_hand[mapping][corners].any(axis=1)
+    color, known = project_colors(texel_p, texel_n, views, depth_maps(full_v, full_f), conform, texel_hand)
+    known &= ~texel_hand
     print("  텍스처 칸 %d개 중 그림에서 직접 색을 받은 비율 %.1f%%" % (len(color), known.mean() * 100))
     _, nearest = ndimage.distance_transform_edt(~filled, return_indices=True)
     image = np.zeros((TEXTURE, TEXTURE, 4))
