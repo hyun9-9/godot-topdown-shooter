@@ -1,7 +1,10 @@
 """슬라이딩 마찰음 30개(재질 6종 x 변형 5개)를 만든다. 이 폴더의 <재질>/slide/01~05.wav를 덮어쓴다.
 
-    python generate_slide.py              전부 다시 만든다
+    python generate_slide.py              콘크리트, 금속, 잔디, 모래를 다시 만든다
     python generate_slide.py wood gravel  적은 재질만 다시 만든다
+
+나무와 자갈의 slide는 2026-12-14부터 사용자가 만든 음원을 쓴다 (prepare_user_sounds.py). 그래서 재질을 적지 않으면
+이 둘은 건드리지 않는다. 재질 이름을 적어서 돌리면 사용자 음원을 덮어쓰게 되니 주의한다.
 
 같은 폴더의 generate.py가 만들던 슬라이드 소리(1.2초)는 초당 13번 떨리는 잡음에 충격음 18개를 얹은 구조라
 여러 번 부딪히는 것처럼 들렸다. 여기서는 감속하면서 줄어드는 지속 마찰음으로 만든다.
@@ -37,6 +40,7 @@ LEVEL_DB = -18.5     # 가장 큰 구간(0.10~0.25초)의 크기 (dBFS). 예전 
 PEAK_LIMIT = 0.8
 VARIATIONS = 5
 SEED = 20261207
+USER_MADE = ("wood", "gravel")      # 사용자가 만든 음원을 쓰는 재질 (prepare_user_sounds.py)
 root = Path(__file__).parent
 
 # 재질 → 마찰음 설정
@@ -187,7 +191,7 @@ def synth(rng, material):
 
 
 def main():
-    wanted = sys.argv[1:] or list(MATERIALS)
+    wanted = sys.argv[1:] or [material for material in MATERIALS if material not in USER_MADE]
     for index, material in enumerate(MATERIALS):
         if material not in wanted:
             continue

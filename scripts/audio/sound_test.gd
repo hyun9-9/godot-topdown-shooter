@@ -157,7 +157,7 @@ func _event_row(parent: Control, event: StringName) -> void:
 			_mixer.play(event, _at(event))
 			_show_last()
 			await get_tree().create_timer(0.11).timeout)
-	for number in range(1, int(_mixer.event_spec(event)[0]) + 1):
+	for number in range(1, _mixer.variation_count(event) + 1):
 		_button(row, str(number), "%s:%d" % [event, number], func() -> void:
 			_mixer.play(event, _at(event), 0.0, number)
 			_show_last())

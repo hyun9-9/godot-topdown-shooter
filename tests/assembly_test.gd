@@ -82,6 +82,10 @@ func _run() -> void:
 			"%d meshes, %d triangles" % [shown, total])
 		_check(sex + ": character triangle budget", total <= 12000, "%d of 12000" % total)
 		_check(sex + ": rifle kept", ch.rifle.get_node("Visual").mesh != null and ch.rifle.is_visible_in_tree())
+		var prop := ch.rifle.get_node("Visual") as MeshInstance3D
+		_check(sex + ": shared Slate mesh", prop.mesh == Assembly.SLATE_VISUAL
+			and prop.mesh.get_surface_count() == 1 and prop.is_visible_in_tree()
+			and prop.mesh.get_faces().size() > 0 and prop.mesh.get_faces().size() <= 4000 * 3)
 
 		# 1-2) 두 손이 총의 잡는 자리에 붙어 있다: 겨눴을 때와 총을 내렸을 때
 		var hands: Node = assembly.hands
@@ -98,6 +102,9 @@ func _run() -> void:
 			await _steps(90)
 			var carried: float = (ch.rifle.global_transform * hands.grip("Left").origin).distance_to(left_wrist)
 			_check(sex + ": hands stay on the lowered rifle", ch.lowered > 0.9 and carried < 0.03, "lowered %.2f, left wrist %.3fm from its grip" % [ch.lowered, carried])
+			var idle_right: float = (ch.rifle.global_transform * hands.grip("Right").origin).distance_to(right_wrist)
+			_check(sex + ": idle costume clearance", not ch.idle_prop_clearance.is_zero_approx()
+				and idle_right < 0.03, "right wrist drift %.3fm" % idle_right)
 			ch.lower_delay = 1e6
 			hands.modification_processed.disconnect(_record_hands)
 

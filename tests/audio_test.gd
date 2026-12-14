@@ -32,11 +32,13 @@ func _run() -> void:
 		return
 	mixer.settings_path = "user://audio_test_settings.cfg"
 
-	# 1) 소리 팩: 이벤트마다 변형 파일이 모두 있고 읽힌다
+	# 1) 소리 팩: 이벤트마다 변형 파일이 하나 이상 있고 모두 읽힌다. 변형 수는 파일을 세어 정한다
 	var files := 0
 	var missing := 0
 	for event: StringName in mixer.all_events():
-		for number in range(1, int(mixer.event_spec(event)[0]) + 1):
+		if mixer.variation_count(event) == 0:
+			missing += 1
+		for number in range(1, mixer.variation_count(event) + 1):
 			files += 1
 			if not (load(mixer.variation_path(event, number)) is AudioStream):
 				missing += 1
@@ -46,7 +48,19 @@ func _run() -> void:
 	for track in mixer.AMBIENCE_TRACKS:
 		files += 1
 		missing += 0 if ResourceLoader.exists(mixer.PACK + "ambience/%s.wav" % track) else 1
-	_check("sound pack files", files == 215 and missing == 0, "%d files, %d missing" % [files, missing])
+	_check("sound pack files", files == 210 and missing == 0, "%d files, %d missing" % [files, missing])
+
+	# 1-2) 변형 수는 재질마다 다를 수 있다: 번호가 이어서 있는 파일까지만 세고, 고를 때 그 안에서만 고른다
+	var few := &"surface/wood/slide"
+	var picked := {}
+	for i in 12:
+		picked[int(mixer.pick(few).get("number", 0))] = true
+	var beyond: Dictionary = mixer.pick(few, 0.0, mixer.variation_count(few) + 1)
+	_check("variation counts follow the files", mixer.variation_count(few) == 2 and mixer.variation_count(&"surface/gravel/walk") == 4
+			and mixer.variation_count(&"surface/gravel/slide") == 4 and mixer.variation_count(&"surface/concrete/walk") == 5
+			and mixer.variation_count(&"combat/shot") == 4 and picked.keys().size() == 2 and picked.has(1) and picked.has(2) and beyond.is_empty(),
+		"wood slide %d, gravel walk %d, gravel slide %d, concrete walk %d, picks %s" % [mixer.variation_count(few), mixer.variation_count(&"surface/gravel/walk"),
+			mixer.variation_count(&"surface/gravel/slide"), mixer.variation_count(&"surface/concrete/walk"), picked.keys()])
 
 	# 2) 변형 고르기: 바로 앞의 것을 되풀이하지 않고, 변형을 골고루 쓰며, 피치가 범위 안에서 바뀐다
 	var picks := []
@@ -324,7 +338,7 @@ func _run() -> void:
 	await _frames_plain(5)
 	var absent := []
 	for event: StringName in mixer.all_events():
-		for key in ["%s:play" % event, "%s:x5" % event, "%s:%d" % [event, int(mixer.event_spec(event)[0])]]:
+		for key in ["%s:play" % event, "%s:x5" % event, "%s:%d" % [event, mixer.variation_count(event)]]:
 			if not screen.buttons.has(key):
 				absent.append(key)
 	for key in ["bgm:menu", "bgm:combat", "bgm:intense", "bgm:stop", "ambience:indoor", "ambience:outdoor", "ambience:wind", "ambience:stop", "file:explosion.wav", "file:grenade_bounce.wav"]:

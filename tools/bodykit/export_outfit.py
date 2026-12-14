@@ -114,6 +114,10 @@ def tilted(normals):
 
 def main(path):
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(path), use_scripts=False)
+    # 표시용 동작에서만 쓰는 손목 보정을 제외하고 원래 착장 자세로 내보낸다.
+    outfit = bpy.context.scene.timeline_markers.get("Outfit")
+    if outfit:
+        bpy.context.scene.frame_set(outfit.frame)
     for obj in bpy.data.objects:
         if obj.type == "MESH":
             for modifier in obj.modifiers:

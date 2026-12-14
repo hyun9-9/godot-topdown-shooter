@@ -9,6 +9,7 @@ const SoldierPose := preload("res://tools/soldier_pose.gd")
 const LAYER_SHADER := preload("res://shaders/character_layer.gdshader")
 const WeaponHands := preload("res://scripts/weapon_hands.gd")
 const OutfitPanel := preload("res://scripts/outfit_panel.gd")
+const SLATE_VISUAL := preload("res://assets/character/slate.res")
 const BODY_DIR := "res://assets/character/body/"
 const HAIR_DIR := "res://assets/character/hair/"
 const CLOTHING_DIR := "res://assets/character/clothing/"
@@ -173,6 +174,12 @@ func _attach_hands(weapon_name: String) -> void:
 		push_error("Weapon definition is incomplete: " + weapon_name)
 		hands.queue_free()
 		hands = null
+		return
+	# 조립식 남녀의 기본 소품만 바꾼다. 애니메이션이 움직이는 노드는 유지한다.
+	if weapon_name == "rifle":
+		var visual := hands.rifle.get_node("Visual") as MeshInstance3D
+		visual.mesh = SLATE_VISUAL
+		character.idle_prop_clearance = Vector3(-0.077, 0.135, 0.18)
 
 
 static func read_preset(path: String) -> Dictionary:

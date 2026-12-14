@@ -13,7 +13,8 @@ const PACK := "res://assets/audio/pack/"
 const BUSES: Array[StringName] = [&"BGM", &"SFX", &"Ambience"]
 ## 저장된 값이 없을 때의 버스 음량 (0~1)
 const DEFAULT_VOLUMES := {&"Master": 1.0, &"BGM": 0.3, &"SFX": 1.0, &"Ambience": 0.35}
-## 이벤트 → [변형 개수, 기본 음량(dB), 피치 변화 폭(±), 동시에 겹칠 수 있는 수]
+## 이벤트 → [변형 개수(최대), 기본 음량(dB), 피치 변화 폭(±), 동시에 겹칠 수 있는 수]
+## 실제 변형 수는 variation_count()가 파일을 세어 정한다 (01부터 이어서 있는 데까지)
 const EVENTS := {
 	&"combat/shot": [4, -7.0, 0.04, 6],
 	&"combat/empty": [4, -8.0, 0.05, 2],
@@ -37,7 +38,8 @@ const EVENTS := {
 }
 ## 재질별 행동 소리 (pack/surface/<재질>/<행동>/). 이벤트 이름은 "surface/metal/walk" 꼴
 const SURFACE_MATERIALS: Array[StringName] = [&"concrete", &"metal", &"wood", &"grass", &"sand", &"gravel"]
-## 행동 → [변형 개수, 기본 음량(dB), 피치 변화 폭(±), 동시에 겹칠 수 있는 수]
+## 행동 → [변형 개수(최대), 기본 음량(dB), 피치 변화 폭(±), 동시에 겹칠 수 있는 수]
+## 재질마다 변형 수가 다를 수 있다 (나무 슬라이드는 2개, 자갈 걷기는 4개). variation_count() 참고
 const SURFACE_ACTIONS := {
 	&"walk": [5, -13.0, 0.06, 4],
 	&"run": [5, -9.0, 0.06, 4],
@@ -69,6 +71,8 @@ var current_bgm := ""
 var current_ambience := ""
 
 var _cache := {}
+## 이벤트 → 실제 변형 수 (variation_count가 한 번 세어 둔 값)
+var _variation_counts := {}
 var _pool_3d: Array[AudioStreamPlayer3D] = []
 var _pool_flat: Array[AudioStreamPlayer] = []
 var _next_3d := 0
@@ -126,6 +130,21 @@ func variation_path(event: StringName, number: int) -> String:
 	return "%s%s/%02d.wav" % [PACK, event, number]
 
 
+## 이벤트의 실제 변형 수: 01.wav부터 번호가 이어서 있는 데까지 센다 (표에 적힌 수를 넘지 않는다).
+## 소리를 골라 넣다 보면 재질마다 쓸 만한 변형의 수가 달라서, 표의 수를 그대로 믿지 않고 파일을 센다
+func variation_count(event: StringName) -> int:
+	if not _variation_counts.has(event):
+		var spec := event_spec(event)
+		var total := 0
+		if not spec.is_empty():
+			for number in range(1, int(spec[0]) + 1):
+				if not ResourceLoader.exists(variation_path(event, number)):
+					break
+				total = number
+		_variation_counts[event] = total
+	return _variation_counts[event]
+
+
 ## 이벤트 소리를 낸다. at에 Vector3를 주면 그 자리에서 나는 3D 소리, null이면 위치 없는 소리.
 ## variation을 주면(1부터) 그 변형을 고정해서 낸다. 낸 변형 번호를 돌려주고, 못 냈으면 0.
 func play(event: StringName, at: Variant = null, volume_db := 0.0, variation := 0) -> int:
@@ -149,12 +168,15 @@ func pick(event: StringName, volume_db := 0.0, variation := 0) -> Dictionary:
 	var spec := event_spec(event)
 	if spec.is_empty():
 		return {}
+	var total := variation_count(event)
+	if total == 0 or variation > total:
+		return {}
 	var number := variation
 	if number <= 0:
 		# 바로 앞에 낸 변형은 피한다
-		number = randi_range(1, int(spec[0]))
-		if int(spec[0]) > 1 and number == int(last_variation.get(event, 0)):
-			number = number % int(spec[0]) + 1
+		number = randi_range(1, total)
+		if total > 1 and number == int(last_variation.get(event, 0)):
+			number = number % total + 1
 	var stream := _stream(variation_path(event, number))
 	if stream == null:
 		return {}

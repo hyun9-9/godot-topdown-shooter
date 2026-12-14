@@ -55,6 +55,8 @@ const PlayerScript := preload("res://scripts/player.gd")
 
 ## 0 = 겨눈 자세, 1 = 총을 다 내린 자세
 var lowered := 0.0
+## 대기 모션에서 두꺼운 조끼와 손이 겹치지 않게 하는 표시용 여유 (모델 공간).
+var idle_prop_clearance := Vector3.ZERO
 ## 0 = 오른손으로 든 상태, 1 = 왼손으로 받친 상태 (오른손으로 수류탄을 던지는 동안)
 var left_held := 0.0
 ## 0 = 손에 든 상태, 1 = 가슴에 멘 상태 (두 손을 짚고 넘는 동안)
@@ -197,6 +199,8 @@ func _update_rifle() -> void:
 	var yaw: float = aim_offset.angle + deg_to_rad(lower_yaw_deg) * lowered
 	var facing := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
 	var center := hand + facing * (rifle_offset + Vector3(0.0, 0.0, rifle_kick_distance * recoil.amount))
+	if lowered > 0.0 and not idle_prop_clearance.is_zero_approx():
+		center += Basis(Vector3.UP, aim_offset.angle) * to_character.basis * idle_prop_clearance * lowered
 	if left_held > 0.001:
 		var other := to_character * skeleton.get_bone_global_pose(_left_hand).origin
 		center = center.lerp(other + facing * left_hand_offset, left_held)

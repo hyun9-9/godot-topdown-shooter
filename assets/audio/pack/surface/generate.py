@@ -1,4 +1,5 @@
 # 주의: slide 30개는 generate_slide.py로 다시 만들었다 (2026-12-06). 이 스크립트를 다시 돌리면 예전 slide로 덮어써지므로 generate_slide.py도 다시 돌린다
+# 주의: 나무와 자갈의 walk, run, slide와 나무의 land는 사용자가 만든 음원으로 바꿨다 (2026-12-14, prepare_user_sounds.py). 이 스크립트를 다시 돌리면 그것도 덮어써진다
 import numpy as np
 from scipy.signal import butter,sosfilt
 from scipy.io.wavfile import write

@@ -8,7 +8,7 @@ extends SkeletonModifier3D
 ## 총을 바꾸면 set_weapon()에 새 정의를 넘긴다. 손뼈의 축은 뼈대의 기본 자세에서 읽으므로 뼈대가 달라도 정의는 그대로 쓴다.
 ##
 ## 동작
-##   오른손: 총은 원래 오른손(손목)을 중심으로 돈다(character_anim.gd). 그래서 손목 위치는 그대로 두고 손의 방향만 총에 맞춘다.
+##   오른손은 손목 위치를 유지하며 방향을 맞춘다. 조립식 캐릭터의 대기 자세에서는 조끼를 피하도록 팔도 움직인다.
 ##           손목에서 총 중심까지의 거리(rifle_offset)는 정의에서 계산해 캐릭터에 넣는다.
 ##   왼손:   손목을 잡는 자리로 옮기고(어깨-팔꿈치-손목 두 마디 IK) 손의 방향을 총에 맞춘다.
 ## 재장전, 슬라이드, 넘기, 던지기, 전술 질주, 총을 멘 동안에는 손이 모션대로 움직여야 하므로 힘을 뺀다.
@@ -121,10 +121,14 @@ func _process_modification() -> void:
 	var now := skeleton.get_bone_global_pose(_hands["Left"]["hand"])
 	var rotation := now.basis.orthonormalized().slerp(left.basis.orthonormalized(), _amount)
 	_reach("Left", now.origin.lerp(left.origin, _amount), rotation)
-	# 오른손: 방향만
+	# 대기 시 옷과 겹치지 않게 이동한 소품에는 오른쪽 소매도 함께 따라간다.
 	var right: Transform3D = to_skeleton * _grips["Right"]
 	var hand: int = _hands["Right"]["hand"]
 	var pose := skeleton.get_bone_global_pose(hand)
+	if _character.lowered > 0.001 and not _character.idle_prop_clearance.is_zero_approx():
+		var turn := pose.basis.orthonormalized().slerp(right.basis.orthonormalized(), _amount)
+		_reach("Right", pose.origin.lerp(right.origin, _amount), turn)
+		return
 	pose.basis = pose.basis.orthonormalized().slerp(right.basis.orthonormalized(), _amount)
 	skeleton.set_bone_global_pose(hand, pose)
 
