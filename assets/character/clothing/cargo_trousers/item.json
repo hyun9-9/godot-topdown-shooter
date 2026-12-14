@@ -1,0 +1,18 @@
+{
+  "name": "cargo_trousers",
+  "kind": "clothing",
+  "slot": "bottom",
+  "order": 10,
+  "source": "ZZZ_Base_Outfit.blend",
+  "mesh": {
+    "male": "cargo_trousers_m.res",
+    "female": "cargo_trousers_f.res"
+  },
+  "mask": {
+    "male": "mask_m.res",
+    "female": "mask_f.res"
+  },
+  "albedo": "albedo.res",
+  "tint": false,
+  "roughness": 0.81
+}

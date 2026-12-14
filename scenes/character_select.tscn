@@ -8,6 +8,8 @@
 [ext_resource type="PackedScene" path="res://scenes/base_female.tscn" id="6"]
 [ext_resource type="PackedScene" path="res://scenes/codex_male.tscn" id="7"]
 [ext_resource type="PackedScene" path="res://scenes/codex_female.tscn" id="8"]
+[ext_resource type="PackedScene" path="res://scenes/trooper_male.tscn" id="9"]
+[ext_resource type="PackedScene" path="res://scenes/trooper_female.tscn" id="10"]
 
 [node name="CharacterSelect" type="Control"]
 layout_mode = 3
@@ -15,8 +17,8 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 script = ExtResource("1")
-character_names = PackedStringArray("Tactical Soldier", "Codex Scout", "Claude Trooper", "Base Male", "Base Female", "Codex Male", "Codex Female")
-game_scenes = Array[PackedScene]([ExtResource("2"), ExtResource("3"), ExtResource("4"), ExtResource("5"), ExtResource("6"), ExtResource("7"), ExtResource("8")])
+character_names = PackedStringArray("Tactical Soldier", "Codex Scout", "Claude Trooper", "Base Male", "Base Female", "Codex Male", "Codex Female", "Trooper Male", "Trooper Female")
+game_scenes = Array[PackedScene]([ExtResource("2"), ExtResource("3"), ExtResource("4"), ExtResource("5"), ExtResource("6"), ExtResource("7"), ExtResource("8"), ExtResource("9"), ExtResource("10")])
 
 [node name="Background" type="ColorRect" parent="."]
 anchor_right = 1.0

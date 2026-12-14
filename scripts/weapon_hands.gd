@@ -119,7 +119,8 @@ func _process_modification() -> void:
 	# 왼손: 잡는 자리로
 	var left: Transform3D = to_skeleton * _grips["Left"]
 	var now := skeleton.get_bone_global_pose(_hands["Left"]["hand"])
-	_reach("Left", now.origin.lerp(left.origin, _amount), now.basis.slerp(left.basis.orthonormalized(), _amount))
+	var rotation := now.basis.orthonormalized().slerp(left.basis.orthonormalized(), _amount)
+	_reach("Left", now.origin.lerp(left.origin, _amount), rotation)
 	# 오른손: 방향만
 	var right: Transform3D = to_skeleton * _grips["Right"]
 	var hand: int = _hands["Right"]["hand"]

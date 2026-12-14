@@ -1,0 +1,18 @@
+{
+  "name": "pack",
+  "kind": "clothing",
+  "slot": "back",
+  "order": 45,
+  "source": "ZZZ_Base_Outfit.blend",
+  "mesh": {
+    "male": "pack_m.res",
+    "female": "pack_f.res"
+  },
+  "mask": {
+    "male": "mask_m.res",
+    "female": "mask_f.res"
+  },
+  "albedo": "albedo.res",
+  "tint": false,
+  "roughness": 0.66
+}

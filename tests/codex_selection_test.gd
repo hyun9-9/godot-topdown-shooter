@@ -15,6 +15,10 @@ func check(label: String, success: bool) -> void:
 
 
 func _run() -> void:
+	# The headless display driver starts with a 64 by 64 viewport.
+	if DisplayServer.get_name() == "headless":
+		root.content_scale_size = Vector2i(1280, 720)
+		root.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
 	for sex: String in ["male", "female"]:
 		change_scene_to_file(MENU)
 		await scene_changed
@@ -34,6 +38,7 @@ func _run() -> void:
 		var expected_mesh := preview.mesh
 		var button: Button = menu.choices[index]
 		check(label + " button in viewport", root.get_visible_rect().encloses(button.get_global_rect()))
+		button.grab_focus()
 		button.pressed.emit()
 		check(label + " selectable", menu.selected == index and not menu.deploy.disabled)
 		menu.deploy.pressed.emit()
