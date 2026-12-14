@@ -44,3 +44,10 @@ func take_blast(_center: Vector3, direction: Vector3, speed: float) -> void:
 	linear_velocity += direction * speed
 	angular_velocity += Vector3(randf_range(-8, 8), randf_range(-8, 8), randf_range(-8, 8))
 	get_tree().create_timer(settle_time).timeout.connect(_settle)
+
+
+## 받치고 있던 것이 없어졌을 때 (울타리가 더 부서졌을 때): 고정을 풀어 다시 떨어지게 하고, 잠시 뒤 다시 고정한다
+func wake() -> void:
+	if freeze:
+		freeze = false
+		get_tree().create_timer(settle_time).timeout.connect(_settle)

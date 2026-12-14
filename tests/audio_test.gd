@@ -79,7 +79,8 @@ func _run() -> void:
 	var used := {}
 	for pick in picks:
 		used[pick] = true
-	_check("variations without repeats", repeats == 0 and used.size() == 4 and not used.has(0) and pitches.min() >= 0.96 and pitches.max() <= 1.04 and pitches.max() - pitches.min() > 0.01,
+	# 16번 고르는 동안 변형 4개 중 하나가 한 번도 안 나올 수도 있다 (약 0.7%). 3개 이상 나오면 통과로 본다
+	_check("variations without repeats", repeats == 0 and used.size() >= 3 and not used.has(0) and pitches.min() >= 0.96 and pitches.max() <= 1.04 and pitches.max() - pitches.min() > 0.01,
 		"picks %s, pitch %.3f to %.3f" % [picks, pitches.min(), pitches.max()])
 
 	# 3) 같은 소리가 한꺼번에 너무 많이 겹치지 않는다
@@ -160,7 +161,7 @@ func _run() -> void:
 	await _steps(40)
 	var backdrop := "%s + %s" % [mixer.current_bgm, mixer.current_ambience]
 	var before := {}
-	for event in [&"combat/shot", &"combat/empty", &"weapon/mag_out", &"weapon/mag_in", &"weapon/charge", &"movement/vault", &"ui/select", &"ui/click", &"destruction/wood", &"surface/concrete/land"]:
+	for event in [&"combat/shot", &"combat/empty", &"weapon/mag_out", &"weapon/mag_in", &"weapon/charge", &"movement/vault", &"ui/select", &"ui/click", &"destruction/wood", &"surface/wood/impact", &"surface/concrete/land"]:
 		before[event] = _count(event)
 	Input.action_press("fire")
 	await _steps(13)
@@ -175,7 +176,9 @@ func _run() -> void:
 	await _tap("camera_switch")
 	await _tap("debug_tuning")
 	await _tap("debug_tuning")
-	main.get_node("Props/Fence1").get_child(0).take_bullet(Vector3.ZERO, Vector3.FORWARD)
+	var plank: Node3D = main.get_node("Props/Fence1").get_child(0)
+	for dx in [-0.09, 0.0, 0.09]:      # 울타리: 세 발 모두 맞는 소리가 나고, 윗부분이 잘려 떨어질 때 부서지는 소리가 한 번 난다
+		plank.take_bullet(plank.global_position + Vector3(dx, 1.06 - plank.size.y * 0.5, 0.0), Vector3.FORWARD)
 	p.global_position = Vector3(-2.5, 0.05, 3.6)
 	await _steps(20)
 	Input.action_press("move_back")
@@ -187,7 +190,7 @@ func _run() -> void:
 	for event in before:
 		got[event] = _count(event) - int(before[event])
 	_check("game events play sounds", backdrop == "combat + outdoor" and got[&"combat/shot"] == 3 and got[&"combat/empty"] == 1 and got[&"weapon/mag_out"] == 1 and got[&"weapon/mag_in"] == 1
-			and got[&"weapon/charge"] == 1 and got[&"movement/vault"] == 1 and got[&"ui/select"] == 1 and got[&"ui/click"] == 2 and got[&"destruction/wood"] == 1 and got[&"surface/concrete/land"] == 1,
+			and got[&"weapon/charge"] == 1 and got[&"movement/vault"] == 1 and got[&"ui/select"] == 1 and got[&"ui/click"] == 2 and got[&"destruction/wood"] == 1 and got[&"surface/wood/impact"] == 3 and got[&"surface/concrete/land"] == 1,
 		"backdrop %s, %s" % [backdrop, got])
 
 	# 6-2) 재질: 밟는 바닥과 맞은 물체의 재질에 따라 소리가 달라진다

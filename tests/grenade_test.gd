@@ -74,8 +74,8 @@ func _run() -> void:
 	booms = Explosion.count
 	_boom(fence.global_position + Vector3(0.0, 0.2, 1.0))
 	await _steps(60)
-	_check("blast breaks the fence and sets off the red drum", fence.planks_standing() <= 2 and red.exploded and not red.visible and Explosion.count == booms + 2,
-		"planks left %d/8, red drum exploded %s, explosions %d" % [fence.planks_standing(), red.exploded, Explosion.count - booms])
+	_check("blast breaks the fence and sets off the red drum", fence.planks_standing() <= 2 and fence.cells_left() < fence.cells_total() * 0.1 and fence.frame_cells_left() < 30 and red.exploded and not red.visible and Explosion.count == booms + 2,
+		"planks left %d/8 (%d of %d cells), frame cells left %d, red drum exploded %s, explosions %d" % [fence.planks_standing(), fence.cells_left(), fence.cells_total(), fence.frame_cells_left(), red.exploded, Explosion.count - booms])
 
 	# 4) 빨간 드럼통은 총에 3발 맞으면 터진다. 파란 드럼통은 터지지 않는다
 	var red1: RigidBody3D = props.get_node("DrumRed1")
@@ -96,8 +96,19 @@ func _run() -> void:
 	await _tap("debug_reset")
 	await _steps(20)
 	var scorches := root.get_tree().get_nodes_in_group("scorch").filter(func(node: Node) -> bool: return not node.is_queued_for_deletion()).size()
-	_check("empty stock and F9 reset", refused and thrower.left == 4 and red.visible and not red.exploded and not red1.exploded and fence.planks_standing() == 8 and drum.global_position.distance_to(drum_start) < 0.05 and scorches == 0,
+	_check("empty stock and F9 reset", refused and thrower.left == 4 and red.visible and not red.exploded and not red1.exploded and fence.planks_standing() == 8 and fence.cells_left() == fence.cells_total() and drum.global_position.distance_to(drum_start) < 0.05 and scorches == 0,
 		"refused when empty %s, grenades %d, red drums back %s, planks %d, drum %.2fm from its place, scorch marks %d" % [refused, thrower.left, red.visible and red1.visible, fence.planks_standing(), drum.global_position.distance_to(drum_start), scorches])
+
+	# 6) 조금 떨어진 폭발은 울타리의 닿는 부분만 부순다 (빨간 드럼통에는 닿지 않는 자리). 왼쪽 기둥이 날아가도 오른쪽 기둥이 나머지를 붙잡는다
+	var frame_whole: int = fence.frame_cells_left()
+	booms = Explosion.count
+	_boom(fence.global_position + Vector3(-1.0, 0.2, 1.9))
+	await _steps(60)
+	var bitten: int = fence.cells_total() - fence.cells_left()
+	var frame_kept: int = fence.frame_cells_left()
+	_check("a blast further away bites off a part", bitten > fence.cells_total() * 0.15 and bitten < fence.cells_total() * 0.75 and fence.planks_standing() >= 4
+		and frame_kept > frame_whole * 0.25 and frame_kept < frame_whole * 0.8 and not red.exploded and Explosion.count == booms + 1,
+		"%d of %d plank cells gone, %d planks still have cells, frame keeps %d of %d cells, red drum exploded %s" % [bitten, fence.cells_total(), fence.planks_standing(), frame_kept, frame_whole, red.exploded])
 
 	print("RESULT: %s (%d failed)" % ["ALL PASS" if fails == 0 else "FAILED", fails])
 	quit(1 if fails > 0 else 0)

@@ -2,6 +2,7 @@ extends Node3D
 ## 폭발 한 번. 반경 안의 물체를 밀어내고, 부서지는 것은 부수고, 번쩍임·불덩이·연기·소리를 낸다.
 ## 바닥에는 그을음이 남는다 (F9 리셋 때 "debris" 그룹과 함께 치워진다).
 ## 물체 쪽에 take_blast(center, direction, speed)가 있으면 그것을 부르고, 없으면 물리 물체만 밀어 준다.
+## 닿는 부분만 부서지는 물체(울타리 널빤지)는 take_blast_within(center, radius)를 두면 반경을 받는다.
 
 const Sfx := preload("res://scripts/sfx.gd")
 const SOUND := "res://assets/audio/explosion.wav"
@@ -62,9 +63,13 @@ func _push_things() -> void:
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = shape
 	query.transform = Transform3D(Basis.IDENTITY, global_position)
-	query.collision_mask = 1 | 4  # 월드(소품 포함)와 탄피·파편. 플레이어는 밀지 않는다
+	# 월드(소품 포함)와 탄피·파편을 따로 찾는다. 바닥에 파편이 많이 쌓여 있어도 소품이 빠지지 않는다. 플레이어는 밀지 않는다
+	var found: Array[Dictionary] = []
+	for mask in [1, 4]:
+		query.collision_mask = mask
+		found.append_array(space.intersect_shape(query, 256))   # 부서진 울타리는 널빤지 하나가 충돌 모양 여러 개다
 	var seen := {}
-	for hit in space.intersect_shape(query, 96):
+	for hit in found:
 		var body := hit.collider as Node3D
 		if body == null or seen.has(body):
 			continue
@@ -77,7 +82,9 @@ func _push_things() -> void:
 		var direction := (offset.normalized() + Vector3.UP * 0.5).normalized() if offset.length() > 0.05 else Vector3.UP
 		var mass: float = body.mass if body is RigidBody3D else 1.0
 		var speed := minf(force / maxf(mass, 0.01), max_speed) * near
-		if body.has_method("take_blast"):
+		if body.has_method("take_blast_within"):      # 닿는 부분만 부서지는 것 (울타리 널빤지)
+			body.take_blast_within(global_position, radius)
+		elif body.has_method("take_blast"):
 			body.take_blast(global_position, direction, speed)
 		elif body.has_method("take_hit"):
 			body.take_hit(body.global_position)
