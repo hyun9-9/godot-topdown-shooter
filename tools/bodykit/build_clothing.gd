@@ -1,7 +1,7 @@
 extends SceneTree
 ## tools/bodykit/make_clothing.py가 만든 옷을 Godot 리소스로 바꾼다.
 ##   godot --headless --path . --script res://tools/bodykit/build_clothing.gd
-## 결과: assets/character/clothing/<옷>/item.json, <옷>_m.res, <옷>_f.res, mask_m.res, mask_f.res, albedo.res
+## 결과: assets/character/clothing/<옷>/item.json, <옷>_m.res, <옷>_f.res, mask_m.res, mask_f.res, albedo.res, thumb.res
 ## 메시: UV = 옷 텍스처, UV2 = 바로 아래 몸 표면의 UV(마스크를 읽는 자리). 뼈 이름 목록은 메타데이터 "bones".
 ## 마스크와 텍스처는 PNG 가져오기를 거치지 않고 리소스로 저장한다 (밉맵 없음: 칸이 섞이면 안 된다).
 
@@ -31,6 +31,10 @@ func _build(folder: String, item: String) -> Error:
 	var error := ResourceSaver.save(ImageTexture.create_from_image(Image.load_from_file(folder + "albedo.png")), target + "albedo.res")
 	if error != OK:
 		return error
+	if FileAccess.file_exists(folder + "thumb.png"):
+		error = ResourceSaver.save(ImageTexture.create_from_image(Image.load_from_file(folder + "thumb.png")), target + "thumb.res", ResourceSaver.FLAG_COMPRESS)
+		if error != OK:
+			return error
 	for sex in SEXES:
 		var code: String = SEXES[sex]
 		var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(folder + sex + ".json"))

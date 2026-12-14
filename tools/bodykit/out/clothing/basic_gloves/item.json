@@ -1,0 +1,22 @@
+{
+  "name": "basic_gloves",
+  "label": "Basic gloves",
+  "kind": "clothing",
+  "slot": "gloves",
+  "order": 25,
+  "set": "basic",
+  "source": "make_clothing.py",
+  "mesh": {
+    "male": "basic_gloves_m.res",
+    "female": "basic_gloves_f.res"
+  },
+  "mask": {
+    "male": "mask_m.res",
+    "female": "mask_f.res"
+  },
+  "albedo": "albedo.res",
+  "thumbnail": "thumb.res",
+  "tint": true,
+  "default_tint": "#26262a",
+  "roughness": 0.9
+}

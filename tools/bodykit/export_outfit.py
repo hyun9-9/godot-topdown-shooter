@@ -1,12 +1,21 @@
 """Blender로 만든 착장(.blend)을 파츠별 게임용 옷으로 내보낸다.
 
-    python tools/bodykit/export_outfit.py tools/blender_refs/ZZZ_parts/ZZZ_Base_Outfit.blend
+    python tools/bodykit/export_outfit.py tools/blender_refs/ZZZ_parts/ZZZ_Base_Outfit.blend [--set 세트이름]
     (bpy 모듈이 있는 파이썬: pip install bpy. Blender에 든 파이썬에는 numpy 말고 다른 모듈이 없어서 쓸 수 없다)
 
-읽는 것: 컬렉션 "M NN  이름", "F NN  이름" (NN이 01 이상). 컬렉션 하나가 파츠 하나다.
-         컬렉션 안의 메시들을 모디파이어(베벨, 가중 법선)까지 적용해 하나로 합친다. 뼈대 모디파이어는 끄고 읽는다.
+컬렉션 이름 규칙 (옷을 새로 만들 때 이대로 짓는다)
+    "M | 슬롯 | 파츠_이름"   남자 몸에 맞춘 것      예: "M | top | field_jacket"
+    "F | 슬롯 | 파츠_이름"   여자 몸에 맞춘 것      예: "F | top | field_jacket"
+  - 슬롯은 assets/character/clothing/slots.json에 있는 것: head, face, top, vest, pouches, back, gloves, belt, bottom, shoes
+  - 파츠 이름은 영어 소문자와 밑줄. 게임의 폴더 이름과 캐릭터 정의에 그대로 쓰인다. 같은 슬롯에 이름이 다른 파츠를 여러 개 둘 수 있다.
+  - 소매는 상의(top) 컬렉션에 같이 넣는다. 상의마다 어깨 구멍이 달라서 소매를 따로 두면 섞었을 때 틈이 난다.
+  - 같은 이름의 컬렉션이 남녀 둘 다 있어야 한다. 컬렉션 안의 메시는 몇 개든 하나로 합친다.
+  - 컬렉션에 사용자 속성 "set"(문자열)을 넣으면 그 세트에 들어간다. 없으면 --set 값(기본 trooper).
+  예전 이름("M 02  Jacket" 같은 번호식)도 읽는다. LEGACY 표로 슬롯과 이름을 정하고, Jacket과 Sleeves는 한 파츠(top)로 합친다.
+
+읽는 것: 위 컬렉션들. 모디파이어(베벨, 가중 법선)까지 적용하고 뼈대 모디파이어는 끄고 읽는다.
          몸은 "M | Base Male", "F | Base Female" (tools/bodykit/out/<성별>/mesh.bin과 꼭짓점이 같아야 한다).
-쓰는 것: tools/bodykit/out/clothing/<파츠>/<성별>.bin, <성별>.json, mask_m.png, mask_f.png, albedo.png, item.json
+쓰는 것: tools/bodykit/out/clothing/<파츠>/<성별>.bin, <성별>.json, mask_m.png, mask_f.png, albedo.png, thumb.png, item.json
          형식은 make_clothing.py와 같고, tools/bodykit/build_clothing.gd가 Godot 리소스로 바꾼다.
 
 파츠마다
@@ -15,6 +24,7 @@
  - UV2: 가장 가까운 몸 표면의 UV (더 바깥 옷의 마스크로 이 파츠를 가릴 때 쓴다).
  - 마스크: 몸 표면의 점에서 바깥으로 다섯 방향(법선, 법선에서 40도 기운 네 방향)으로 8cm까지 쏴서
    법선 방향이 막히고 기운 네 방향 중 셋 이상이 막히면 "덮임". 여러 쪽에서 봐도 안 보이는 살만 지우므로 끝단 아래로 빈틈이 생기지 않는다.
+ - 미리보기: 남자용 메시를 앞에서 조금 돌려 그린 128px 그림 (착장 창의 카드).
 """
 import json
 import os
@@ -29,8 +39,10 @@ from PIL import Image
 from scipy import ndimage
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "charkit"))
 from charkit import rasterize_uv  # noqa: E402
+from thumbs import thumbnail  # noqa: E402
 
 OUT = os.path.join(HERE, "out", "clothing")
 BODY_OUT = os.path.join(HERE, "out")
@@ -38,12 +50,26 @@ MASK = 512
 REACH = 0.08                              # 마스크: 몸에서 이 거리 안에 파츠가 있어야 덮인 것으로 본다 (m)
 TILT = np.radians(40.0)
 SEXES = {"M": ("male", "m", "M | Base Male"), "F": ("female", "f", "F | Base Female")}
-# 컬렉션 이름 -> (게임에서 쓰는 이름, 슬롯, 겹치는 순서: 클수록 바깥)
-PARTS = {
-    "Helmet": ("helmet", "head", 60), "Jacket": ("uniform_jacket", "top", 20), "Sleeves": ("uniform_sleeves", "sleeves", 22),
-    "Gloves": ("gloves", "gloves", 25), "Trousers": ("cargo_trousers", "bottom", 10), "Boots": ("boots", "shoes", 30),
-    "Vest": ("carrier_vest", "vest", 40), "Pouches": ("pouches", "pouches", 45), "Belt": ("belt", "belt", 35), "Pack": ("pack", "back", 45),
+SLOTS = {entry["id"]: entry for entry in json.load(open(os.path.join(HERE, "..", "..", "assets", "character", "clothing", "slots.json"), encoding="utf-8"))["slots"]}
+# 예전 번호식 컬렉션 이름 -> (게임에서 쓰는 이름, 슬롯). Jacket과 Sleeves는 한 파츠다.
+LEGACY = {
+    "Helmet": ("helmet", "head"), "Jacket": ("uniform_jacket", "top"), "Sleeves": ("uniform_jacket", "top"),
+    "Gloves": ("gloves", "gloves"), "Trousers": ("cargo_trousers", "bottom"), "Boots": ("boots", "shoes"),
+    "Vest": ("carrier_vest", "vest"), "Pouches": ("pouches", "pouches"), "Belt": ("belt", "belt"), "Pack": ("pack", "back"),
 }
+
+
+def parse(name):
+    """컬렉션 이름에서 (성별 글자, 파츠 이름, 슬롯)을 읽는다. 파츠가 아니면 None."""
+    found = re.match(r"^([MF]) \| (\w+) \| ([a-z0-9_]+)$", name)
+    if found:
+        if found.group(2) not in SLOTS:
+            raise SystemExit("%s: 슬롯 '%s'은 slots.json에 없다" % (name, found.group(2)))
+        return found.group(1), found.group(3), found.group(2)
+    found = re.match(r"^([MF]) (\d\d)\s+(.+)$", name)
+    if found and found.group(2) != "00" and found.group(3) in LEGACY:
+        return (found.group(1),) + LEGACY[found.group(3)]
+    return None
 
 
 def mine(points):
@@ -65,10 +91,10 @@ def base_colour(material):
     return (0.5, 0.5, 0.5), 0.8
 
 
-def read_part(collection, depsgraph):
-    """컬렉션의 메시들을 합쳐서 (위치, 법선, 재질 이름, 꼭짓점 그룹 가중치 dict 목록, 삼각형)을 돌려준다. Blender 좌표."""
+def read_part(collections, depsgraph):
+    """컬렉션들의 메시를 합쳐서 (위치, 법선, 재질 이름, 꼭짓점 그룹 가중치 dict 목록, 삼각형)을 돌려준다. Blender 좌표."""
     positions, normals, materials, weights, triangles = [], [], [], [], []
-    for obj in collection.objects:
+    for obj in [o for collection in collections for o in collection.objects]:
         if obj.type != "MESH":
             continue
         mesh = obj.evaluated_get(depsgraph).to_mesh()
@@ -112,7 +138,7 @@ def tilted(normals):
     return rays
 
 
-def main(path):
+def main(path, default_set="trooper"):
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(path), use_scripts=False)
     # 표시용 동작에서만 쓰는 손목 보정을 제외하고 원래 착장 자세로 내보낸다.
     outfit = bpy.context.scene.timeline_markers.get("Outfit")
@@ -124,19 +150,26 @@ def main(path):
                 if modifier.type == "ARMATURE":
                     modifier.show_viewport = False
     depsgraph = bpy.context.evaluated_depsgraph_get()
-    palettes, roughness = {}, {}
+    palettes, roughness, sets, previews = {}, {}, {}, {}
+    found_parts = {}                                             # (파츠, 성별 글자) -> [컬렉션], 슬롯
     for collection in bpy.data.collections:
-        found = re.match(r"^([MF]) (\d\d)\s+(.+)$", collection.name)
-        if not found or found.group(2) == "00" or found.group(3) not in PARTS:
-            continue
-        sex, code, body_name = SEXES[found.group(1)]
-        item, slot, order = PARTS[found.group(3)]
+        parsed = parse(collection.name)
+        if parsed:
+            letter, item, slot = parsed
+            found_parts.setdefault((item, letter), ([], slot))[0].append(collection)
+            if collection.get("set"):
+                sets[item] = str(collection["set"])
+    for (item, letter), (collections, slot) in sorted(found_parts.items(), key=lambda entry: (entry[0][0], entry[0][1] != "M")):
+        if (item, "M") not in found_parts or (item, "F") not in found_parts:
+            raise SystemExit("%s: 남자용과 여자용 컬렉션이 둘 다 있어야 한다" % item)
+        sex, code, body_name = SEXES[letter]
+        order = SLOTS[slot]["order"]
         P, N, UV, F, bones = load_body(sex)
         body = bpy.data.objects[body_name]
         if len(body.data.vertices) != len(P) or np.abs(mine([v.co[:] for v in body.data.vertices]) - P).max() > 1e-4:
             raise SystemExit("%s: .blend의 몸이 tools/bodykit/out/%s/mesh.bin과 다르다. 착장을 지금 몸에 맞춰 다시 만들어야 한다" % (body_name, sex))
 
-        position, normal, material, weight, triangle = read_part(collection, depsgraph)
+        position, normal, material, weight, triangle = read_part(collections, depsgraph)
         position, normal = mine(position), mine(normal)
         used = sorted(set(material))
         palette = palettes.setdefault(item, [])
@@ -205,10 +238,13 @@ def main(path):
         np.savez(os.path.join(folder, "_%s.npz" % sex), position=position[first], normal=normal[first], colour=colour_index[first],
                  uv2=uv2[first], bones=top[first], weights=share[first], faces=faces, colour_uv=colour_uv)
         Image.fromarray((mask * 255).astype(np.uint8)).save(os.path.join(folder, "mask_%s.png" % code))
-        json.dump({"name": item, "kind": "clothing", "slot": slot, "order": order, "source": os.path.basename(path),
+        json.dump({"name": item, "label": item.replace("_", " ").capitalize(), "kind": "clothing", "slot": slot, "order": order,
+                   "set": sets.get(item, default_set), "source": os.path.basename(path),
                    "mesh": {"male": item + "_m.res", "female": item + "_f.res"}, "mask": {"male": "mask_m.res", "female": "mask_f.res"},
-                   "albedo": "albedo.res", "tint": False, "roughness": round(float(np.mean(roughness[item])), 2)},
+                   "albedo": "albedo.res", "thumbnail": "thumb.res", "tint": False, "roughness": round(float(np.mean(roughness[item])), 2)},
                   open(os.path.join(folder, "item.json"), "w"), indent=2)
+        if sex == "male":
+            previews[item] = (position[first], faces, colour_index[first][faces[:, 0]])
         json.dump(dict(name=item, body=sex, vertex_count=len(first), triangle_count=len(faces), bones=bones, covered=round(float(covered.mean()), 4)),
                   open(os.path.join(folder, sex + ".json"), "w"), indent=1)
         print("  %-16s %s: 꼭짓점 %d, 삼각형 %d, 몸의 %.1f%%를 덮음, 재질 %s" % (item, sex, len(first), len(faces), covered.mean() * 100, used))
@@ -222,6 +258,9 @@ def main(path):
             colour = srgb(base_colour(bpy.data.materials.get(name))[0])
             texture[:, k * block:(k + 1) * block, :3] = np.round(colour * 255).astype(np.uint8)   # 알파 0: 적힌 색 그대로
         Image.fromarray(texture, "RGBA").save(os.path.join(folder, "albedo.png"))
+        shades = np.array([srgb(base_colour(bpy.data.materials.get(name))[0]) for name in palette])
+        points, triangles, index = previews[item]
+        thumbnail(points, triangles, shades[index], os.path.join(folder, "thumb.png"))
         for sex in ("male", "female"):
             source = os.path.join(folder, "_%s.npz" % sex)
             if not os.path.exists(source):
@@ -236,4 +275,9 @@ def main(path):
 
 
 if __name__ == "__main__":
-    main(sys.argv[-1])
+    arguments = [a for a in sys.argv[1:] if a != "--"]
+    chosen = "trooper"
+    if "--set" in arguments:
+        chosen = arguments[arguments.index("--set") + 1]
+        del arguments[arguments.index("--set"):arguments.index("--set") + 2]
+    main(arguments[-1], chosen)

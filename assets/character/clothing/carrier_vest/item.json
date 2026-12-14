@@ -1,8 +1,10 @@
 {
   "name": "carrier_vest",
+  "label": "Carrier vest",
   "kind": "clothing",
   "slot": "vest",
   "order": 40,
+  "set": "trooper",
   "source": "ZZZ_Base_Outfit.blend",
   "mesh": {
     "male": "carrier_vest_m.res",
@@ -13,6 +15,7 @@
     "female": "mask_f.res"
   },
   "albedo": "albedo.res",
+  "thumbnail": "thumb.res",
   "tint": false,
   "roughness": 0.66
 }

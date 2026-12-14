@@ -5,7 +5,6 @@
   "clothing": {
     "bottom": "cargo_trousers",
     "top": "uniform_jacket",
-    "sleeves": "uniform_sleeves",
     "gloves": "gloves",
     "shoes": "boots",
     "belt": "belt",

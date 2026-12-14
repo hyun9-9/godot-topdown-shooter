@@ -1,0 +1,22 @@
+{
+  "name": "basic_pants",
+  "label": "Basic pants",
+  "kind": "clothing",
+  "slot": "bottom",
+  "order": 10,
+  "set": "basic",
+  "source": "make_clothing.py",
+  "mesh": {
+    "male": "basic_pants_m.res",
+    "female": "basic_pants_f.res"
+  },
+  "mask": {
+    "male": "mask_m.res",
+    "female": "mask_f.res"
+  },
+  "albedo": "albedo.res",
+  "thumbnail": "thumb.res",
+  "tint": true,
+  "default_tint": "#5a6249",
+  "roughness": 0.9
+}

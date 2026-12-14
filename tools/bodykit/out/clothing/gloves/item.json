@@ -1,8 +1,10 @@
 {
   "name": "gloves",
+  "label": "Gloves",
   "kind": "clothing",
   "slot": "gloves",
   "order": 25,
+  "set": "trooper",
   "source": "ZZZ_Base_Outfit.blend",
   "mesh": {
     "male": "gloves_m.res",
@@ -13,6 +15,7 @@
     "female": "mask_f.res"
   },
   "albedo": "albedo.res",
+  "thumbnail": "thumb.res",
   "tint": false,
   "roughness": 0.7
 }

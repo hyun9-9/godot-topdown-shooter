@@ -1,8 +1,10 @@
 {
   "name": "pouches",
+  "label": "Pouches",
   "kind": "clothing",
   "slot": "pouches",
   "order": 45,
+  "set": "trooper",
   "source": "ZZZ_Base_Outfit.blend",
   "mesh": {
     "male": "pouches_m.res",
@@ -13,6 +15,7 @@
     "female": "mask_f.res"
   },
   "albedo": "albedo.res",
+  "thumbnail": "thumb.res",
   "tint": false,
   "roughness": 0.73
 }

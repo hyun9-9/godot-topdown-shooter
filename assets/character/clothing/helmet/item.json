@@ -1,8 +1,10 @@
 {
   "name": "helmet",
+  "label": "Helmet",
   "kind": "clothing",
   "slot": "head",
   "order": 60,
+  "set": "trooper",
   "source": "ZZZ_Base_Outfit.blend",
   "mesh": {
     "male": "helmet_m.res",
@@ -13,6 +15,7 @@
     "female": "mask_f.res"
   },
   "albedo": "albedo.res",
+  "thumbnail": "thumb.res",
   "tint": false,
   "roughness": 0.51
 }

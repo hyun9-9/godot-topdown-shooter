@@ -1,6 +1,7 @@
 extends Node
 ## 조립식 캐릭터: 캐릭터 정의(JSON)를 읽어 몸, 머리카락, 파츠(옷과 장비)를 뼈대에 붙인다.
-## 파츠는 게임 중에도 wear()와 take_off()로 입고 벗는다. F2로 여는 창(scripts/outfit_panel.gd)에서 고를 수 있다.
+## 부위(슬롯)마다 여러 파츠 중 하나를 입는다. 게임 중에도 wear(), take_off(), wear_set()으로 갈아입고,
+## F2로 여는 창(scripts/outfit_panel.gd)에서 고른다. 고른 착장은 캐릭터별로 user://outfits.json에 기억한다.
 ## Player 아래에 둔다. 뼈대와 모션은 Tactical Soldier의 것을 그대로 쓰고 보이는 메시만 바꾼다.
 ## 메시는 "설계 자세"(tools/soldier_pose.gd)로 만들어져 있어서, 스킨의 바인드를 그 자세의 역변환으로 잡는다.
 ## 설계: 프로젝트 문서 캐릭터_조립_설계도.md
@@ -13,6 +14,9 @@ const SLATE_VISUAL := preload("res://assets/character/slate.res")
 const BODY_DIR := "res://assets/character/body/"
 const HAIR_DIR := "res://assets/character/hair/"
 const CLOTHING_DIR := "res://assets/character/clothing/"
+const SLOTS_PATH := CLOTHING_DIR + "slots.json"
+## 캐릭터별로 고른 착장을 적어 두는 파일 (캐릭터 정의의 경로 -> 슬롯: 파츠)
+const SAVE_PATH := "user://outfits.json"
 const MASK_SLOTS: Array[StringName] = [&"mask_a", &"mask_b", &"mask_c", &"mask_d", &"mask_e", &"mask_f"]
 
 ## 캐릭터 정의 파일. 예: res://assets/character/presets/base_male.json
@@ -27,6 +31,10 @@ const MASK_SLOTS: Array[StringName] = [&"mask_a", &"mask_b", &"mask_c", &"mask_d
 ## 파츠를 입거나 벗은 뒤
 signal outfit_changed
 
+## 고른 착장을 기억했다가 다음에 그대로 입을지. 테스트에서는 끈다 (Assembly.remember = false).
+static var remember := true
+static var _slots: Array = []
+
 var preset: Dictionary
 var skeleton: Skeleton3D
 var body: MeshInstance3D
@@ -37,6 +45,7 @@ var worn: Dictionary = {}
 ## 지금 몸에 걸린 마스크 (입은 파츠들의 마스크를 합친 것). 아무것도 안 입었으면 null
 var body_mask: Texture2D
 var _design: Array[Transform3D]
+var _ready_done := false
 
 
 func _ready() -> void:
@@ -70,18 +79,53 @@ func _ready() -> void:
 		add_child(panel)
 
 
-## 캐릭터 정의의 "clothing"을 읽어 파츠를 입힌다. 슬롯마다 {"item": 이름, "tint": 색} 또는 이름만 적는다.
+## 처음 입을 파츠를 입힌다. 지난번에 고른 착장이 저장돼 있으면 그것을, 없으면 캐릭터 정의의 "clothing"을 쓴다.
+## 정의에는 슬롯마다 {"item": 이름, "tint": 색} 또는 이름만 적는다.
 func _dress() -> void:
+	var saved = _saved_outfit()
+	if saved is Dictionary:
+		for item in _in_wearing_order(saved.values()):
+			wear(str(item), null, false)
+	else:
+		_wear_preset()
+	_ready_done = true
+	_refresh_masks()
+
+
+func _wear_preset() -> void:
 	var wanted = preset.get("clothing", {})
 	if not wanted is Dictionary:
 		return
+	var tints := {}
 	for slot in wanted:
 		var entry = wanted[slot]
-		if entry is Dictionary:
-			wear(str(entry.get("item", "")), Color(str(entry.get("tint", "#ffffff"))), false)
-		else:
-			wear(str(entry), Color.WHITE, false)
-	_refresh_masks()
+		tints[str(entry.get("item", "")) if entry is Dictionary else str(entry)] = Color(str(entry["tint"])) if entry is Dictionary and entry.has("tint") else null
+	for item in _in_wearing_order(tints.keys()):
+		wear(item, tints[item], false)
+
+
+## 다른 부위를 먼저 입어야 하는 파츠(조끼에 다는 파우치)가 뒤에 오게 줄을 세운다.
+static func _in_wearing_order(items: Array) -> Array:
+	var first := []
+	var later := []
+	for item in items:
+		var needs := str(slot_info(str(read_item(str(item)).get("slot", ""))).get("requires", ""))
+		(first if needs.is_empty() else later).append(str(item))
+	return first + later
+
+
+## 부위(슬롯) 목록: [{"id", "label", "group", "order", "requires"?}] (assets/character/clothing/slots.json의 순서대로)
+static func slots() -> Array:
+	if _slots.is_empty():
+		_slots = read_preset(SLOTS_PATH).get("slots", [])
+	return _slots
+
+
+static func slot_info(slot: String) -> Dictionary:
+	for entry in slots():
+		if entry["id"] == slot:
+			return entry
+	return {}
 
 
 ## 파츠의 정의(item.json). 없으면 빈 Dictionary.
@@ -89,31 +133,67 @@ static func read_item(item: String) -> Dictionary:
 	return read_preset(CLOTHING_DIR + item + "/item.json")
 
 
-## 입을 수 있는 파츠 목록: [{"item", "slot", "order"}], 안쪽(order가 작은 것)부터.
+## 입을 수 있는 파츠 목록: [{"item", "slot", "order", "label", "set"}], 안쪽(order가 작은 것)부터.
 static func available_items() -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
 	for item in DirAccess.get_directories_at(CLOTHING_DIR):
 		var definition := read_item(item)
-		if definition.has("slot"):
-			found.append({"item": item, "slot": str(definition["slot"]), "order": float(definition.get("order", 0))})
-	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["order"] < b["order"])
+		if definition.has("slot") and not slot_info(str(definition["slot"])).is_empty():
+			found.append({"item": item, "slot": str(definition["slot"]), "order": float(definition.get("order", 0)),
+				"label": str(definition.get("label", item.capitalize())), "set": str(definition.get("set", ""))})
+	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return a["order"] < b["order"] if a["order"] != b["order"] else a["item"] < b["item"])
 	return found
 
 
-## 파츠 하나를 입는다. 슬롯은 파츠의 정의에 적혀 있고, 그 슬롯에 입고 있던 것은 벗는다.
-func wear(item: String, tint := Color.WHITE, refresh := true) -> bool:
+## 한 부위에 입을 수 있는 파츠들.
+static func items_for(slot: String) -> Array[Dictionary]:
+	return available_items().filter(func(entry: Dictionary) -> bool: return entry["slot"] == slot)
+
+
+## 세트 이름 -> 그 세트의 파츠 이름들.
+static func available_sets() -> Dictionary:
+	var sets := {}
+	for entry in available_items():
+		if not entry["set"].is_empty():
+			if not sets.has(entry["set"]):
+				sets[entry["set"]] = []
+			sets[entry["set"]].append(entry["item"])
+	return sets
+
+
+## 파츠의 미리보기 그림. 없으면 null.
+static func thumbnail(item: String) -> Texture2D:
+	var definition := read_item(item)
+	var path := CLOTHING_DIR + item + "/" + str(definition.get("thumbnail", ""))
+	return load(path) if definition.has("thumbnail") and ResourceLoader.exists(path) else null
+
+
+## 이 부위를 지금 고를 수 있는지 (먼저 입어야 하는 부위를 입고 있는지).
+func slot_available(slot: String) -> bool:
+	var needs := str(slot_info(slot).get("requires", ""))
+	return needs.is_empty() or worn.has(needs)
+
+
+## 파츠 하나를 입는다. 부위는 파츠의 정의에 적혀 있고, 그 부위에 입고 있던 것은 벗는다.
+## tint를 주지 않으면 파츠의 기본 색(default_tint)을 쓴다. 먼저 입어야 하는 부위가 비어 있으면 입지 않는다.
+func wear(item: String, tint: Variant = null, refresh := true) -> bool:
 	var definition := read_item(item)
 	var sex := str(preset.get("body", "male"))
 	if body == null or not definition.has("slot") or not (definition.get("mesh") is Dictionary and definition["mesh"].has(sex)):
 		push_error("Clothing item not found: " + item)
 		return false
 	var slot := str(definition["slot"])
-	take_off(slot, false)
+	if not slot_available(slot):
+		push_warning("%s needs the %s slot to be worn first" % [item, slot_info(slot).get("requires", "")])
+		return false
+	_remove(slot)
 	var folder := CLOTHING_DIR + item + "/"
 	var part := _attach(slot.to_pascal_case(), load(folder + str(definition["mesh"][sex])))
 	if part == null:
 		return false
-	var material := layer_material(tint, float(definition.get("roughness", 0.9)))
+	var colour: Color = tint if tint is Color else Color(str(definition.get("default_tint", "#ffffff")))
+	var material := layer_material(colour, float(definition.get("roughness", 0.9)))
 	if definition.has("albedo"):
 		material.set_shader_parameter(&"use_albedo_tex", true)
 		material.set_shader_parameter(&"albedo_tex", load(folder + str(definition["albedo"])))
@@ -125,16 +205,81 @@ func wear(item: String, tint := Color.WHITE, refresh := true) -> bool:
 	return true
 
 
-## 슬롯의 파츠를 벗는다.
+## 부위의 파츠를 벗는다. 그 부위에 딸린 것(조끼의 파우치)도 같이 벗는다.
 func take_off(slot: String, refresh := true) -> void:
+	if not worn.has(slot):
+		return
+	_remove(slot)
+	for other in worn.keys():
+		if str(slot_info(other).get("requires", "")) == slot:
+			_remove(other)
+	if refresh:
+		_refresh_masks()
+
+
+func _remove(slot: String) -> void:
 	if not worn.has(slot):
 		return
 	var part: MeshInstance3D = worn[slot]["mesh"]
 	part.get_parent().remove_child(part)
 	part.queue_free()
 	worn.erase(slot)
-	if refresh:
-		_refresh_masks()
+
+
+## 세트의 파츠를 한 번에 입는다. 입고 있던 것은 모두 벗는다.
+func wear_set(set_name: String) -> bool:
+	var items: Array = available_sets().get(set_name, [])
+	if items.is_empty():
+		return false
+	for slot in worn.keys():
+		_remove(slot)
+	for item in _in_wearing_order(items):
+		wear(item, null, false)
+	_refresh_masks()
+	return true
+
+
+## 모두 벗는다.
+func strip() -> void:
+	for slot in worn.keys():
+		_remove(slot)
+	_refresh_masks()
+
+
+## 캐릭터 정의에 적힌 처음 착장으로 되돌린다.
+func reset_outfit() -> void:
+	for slot in worn.keys():
+		_remove(slot)
+	_wear_preset()
+	_refresh_masks()
+
+
+## 지난번에 고른 착장: 슬롯 -> 파츠 이름. 저장된 것이 없거나 기억하지 않으면 null.
+## 빈 Dictionary는 "전부 벗은 채로 저장됨"이다. 지금은 없는 파츠는 뺀다.
+func _saved_outfit() -> Variant:
+	if not remember:
+		return null
+	var saved = read_preset(SAVE_PATH).get(preset_path) if FileAccess.file_exists(SAVE_PATH) else null
+	if not saved is Dictionary:
+		return null
+	var result := {}
+	for slot in saved:
+		if read_item(str(saved[slot])).get("slot") == slot:
+			result[slot] = str(saved[slot])
+	return result
+
+
+func _save_outfit() -> void:
+	if not remember or not _ready_done:
+		return
+	var all := read_preset(SAVE_PATH) if FileAccess.file_exists(SAVE_PATH) else {}
+	var current := {}
+	for slot in worn:
+		current[slot] = worn[slot]["item"]
+	all[preset_path] = current
+	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file:
+		file.store_string(JSON.stringify(all, "  "))
 
 
 ## 입은 파츠들의 마스크를 한 장으로 합쳐 몸의 재질에 건다. 마스크가 칠해진 살은 그려지지 않는다.
@@ -156,6 +301,7 @@ func _refresh_masks() -> void:
 		masks.append(ImageTexture.create_from_image(combined))
 	set_masks(body.material_override, masks)
 	body_mask = masks[0] if masks else null
+	_save_outfit()
 	outfit_changed.emit()
 
 

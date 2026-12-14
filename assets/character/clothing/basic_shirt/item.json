@@ -1,0 +1,22 @@
+{
+  "name": "basic_shirt",
+  "label": "Basic shirt",
+  "kind": "clothing",
+  "slot": "top",
+  "order": 20,
+  "set": "basic",
+  "source": "make_clothing.py",
+  "mesh": {
+    "male": "basic_shirt_m.res",
+    "female": "basic_shirt_f.res"
+  },
+  "mask": {
+    "male": "mask_m.res",
+    "female": "mask_f.res"
+  },
+  "albedo": "albedo.res",
+  "thumbnail": "thumb.res",
+  "tint": true,
+  "default_tint": "#6a7355",
+  "roughness": 0.9
+}

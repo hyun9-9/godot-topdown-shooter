@@ -43,6 +43,7 @@ func _record_hands() -> void:
 
 
 func _run() -> void:
+	Assembly.remember = false          # 게임에서 고른 착장이 테스트에 끼어들지 않게
 	# 1) 몸 메시: 삼각형 예산 안이고 UV와 뼈 이름을 갖고 있다
 	var male: ArrayMesh = load("res://assets/character/body/male.res")
 	var female: ArrayMesh = load("res://assets/character/body/female.res")

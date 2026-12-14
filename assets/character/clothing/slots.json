@@ -1,0 +1,15 @@
+{
+  "note": "부위(슬롯) 목록. order: 겹치는 순서(클수록 바깥). requires: 그 슬롯을 입어야 고를 수 있다. label과 group은 착장 창(F2)에 나오는 글자.",
+  "slots": [
+    {"id": "head", "label": "Head", "group": "Head", "order": 60},
+    {"id": "face", "label": "Face", "group": "Head", "order": 55},
+    {"id": "top", "label": "Top", "group": "Upper body", "order": 20},
+    {"id": "vest", "label": "Vest", "group": "Upper body", "order": 40},
+    {"id": "pouches", "label": "Pouches", "group": "Upper body", "order": 45, "requires": "vest"},
+    {"id": "back", "label": "Back", "group": "Upper body", "order": 45},
+    {"id": "gloves", "label": "Gloves", "group": "Hands and waist", "order": 25},
+    {"id": "belt", "label": "Belt", "group": "Hands and waist", "order": 35},
+    {"id": "bottom", "label": "Bottom", "group": "Lower body", "order": 10},
+    {"id": "shoes", "label": "Shoes", "group": "Lower body", "order": 30}
+  ]
+}

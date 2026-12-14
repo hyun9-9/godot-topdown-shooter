@@ -1,0 +1,22 @@
+{
+  "name": "basic_boots",
+  "label": "Basic boots",
+  "kind": "clothing",
+  "slot": "shoes",
+  "order": 30,
+  "set": "basic",
+  "source": "make_clothing.py",
+  "mesh": {
+    "male": "basic_boots_m.res",
+    "female": "basic_boots_f.res"
+  },
+  "mask": {
+    "male": "mask_m.res",
+    "female": "mask_f.res"
+  },
+  "albedo": "albedo.res",
+  "thumbnail": "thumb.res",
+  "tint": true,
+  "default_tint": "#26262a",
+  "roughness": 0.9
+}

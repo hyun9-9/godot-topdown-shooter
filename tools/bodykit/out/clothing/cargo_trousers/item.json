@@ -1,8 +1,10 @@
 {
   "name": "cargo_trousers",
+  "label": "Cargo trousers",
   "kind": "clothing",
   "slot": "bottom",
   "order": 10,
+  "set": "trooper",
   "source": "ZZZ_Base_Outfit.blend",
   "mesh": {
     "male": "cargo_trousers_m.res",
@@ -13,6 +15,7 @@
     "female": "mask_f.res"
   },
   "albedo": "albedo.res",
+  "thumbnail": "thumb.res",
   "tint": false,
   "roughness": 0.81
 }
