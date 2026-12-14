@@ -1,0 +1,238 @@
+{
+  "M A": {
+    "body": 6242,
+    "parts": {
+      "back": [
+        "salvage_cap_sling_bag",
+        1020
+      ],
+      "bottom": [
+        "salvage_cap_cargo",
+        2556
+      ],
+      "gloves": [
+        "salvage_cap_gloves",
+        1881
+      ],
+      "head": [
+        "salvage_cap_visor_cap",
+        1612
+      ],
+      "shoes": [
+        "salvage_cap_boots",
+        5832
+      ],
+      "top": [
+        "salvage_cap_work_jacket",
+        4468
+      ]
+    },
+    "clothing": 17369
+  },
+  "F A": {
+    "body": 5744,
+    "parts": {
+      "back": [
+        "salvage_cap_sling_bag",
+        1020
+      ],
+      "bottom": [
+        "salvage_cap_cargo",
+        2556
+      ],
+      "gloves": [
+        "salvage_cap_gloves",
+        1824
+      ],
+      "head": [
+        "salvage_cap_visor_cap",
+        1612
+      ],
+      "shoes": [
+        "salvage_cap_boots",
+        5832
+      ],
+      "top": [
+        "salvage_cap_work_jacket",
+        4548
+      ]
+    },
+    "clothing": 17392
+  },
+  "M B": {
+    "body": 6242,
+    "parts": {
+      "back": [
+        "salvage_hood_daypack",
+        2196
+      ],
+      "bottom": [
+        "salvage_hood_cargo",
+        2556
+      ],
+      "face": [
+        "salvage_hood_gaiter",
+        660
+      ],
+      "gloves": [
+        "salvage_hood_gloves",
+        1881
+      ],
+      "head": [
+        "salvage_hood_rain_hood",
+        1016
+      ],
+      "pouches": [
+        "salvage_hood_flap_pockets",
+        968
+      ],
+      "shoes": [
+        "salvage_hood_boots",
+        5832
+      ],
+      "top": [
+        "salvage_hood_work_jacket",
+        4316
+      ],
+      "vest": [
+        "salvage_hood_zip_vest",
+        1348
+      ]
+    },
+    "clothing": 20773
+  },
+  "F B": {
+    "body": 5744,
+    "parts": {
+      "back": [
+        "salvage_hood_daypack",
+        2196
+      ],
+      "bottom": [
+        "salvage_hood_cargo",
+        2556
+      ],
+      "face": [
+        "salvage_hood_gaiter",
+        660
+      ],
+      "gloves": [
+        "salvage_hood_gloves",
+        1824
+      ],
+      "head": [
+        "salvage_hood_rain_hood",
+        1016
+      ],
+      "pouches": [
+        "salvage_hood_flap_pockets",
+        968
+      ],
+      "shoes": [
+        "salvage_hood_boots",
+        5832
+      ],
+      "top": [
+        "salvage_hood_work_jacket",
+        4396
+      ],
+      "vest": [
+        "salvage_hood_zip_vest",
+        1348
+      ]
+    },
+    "clothing": 20796
+  },
+  "M C": {
+    "body": 6242,
+    "parts": {
+      "back": [
+        "salvage_shell_haul_pack",
+        2952
+      ],
+      "belt": [
+        "salvage_shell_utility_belt",
+        844
+      ],
+      "bottom": [
+        "salvage_shell_cargo",
+        2556
+      ],
+      "face": [
+        "salvage_shell_goggles_mask",
+        1450
+      ],
+      "gloves": [
+        "salvage_shell_gloves",
+        1881
+      ],
+      "head": [
+        "salvage_shell_hard_hat",
+        2244
+      ],
+      "pouches": [
+        "salvage_shell_tool_pockets",
+        1256
+      ],
+      "shoes": [
+        "salvage_shell_boots",
+        5832
+      ],
+      "top": [
+        "salvage_shell_long_coat",
+        4316
+      ],
+      "vest": [
+        "salvage_shell_padded_vest",
+        1740
+      ]
+    },
+    "clothing": 25071
+  },
+  "F C": {
+    "body": 5744,
+    "parts": {
+      "back": [
+        "salvage_shell_haul_pack",
+        2952
+      ],
+      "belt": [
+        "salvage_shell_utility_belt",
+        844
+      ],
+      "bottom": [
+        "salvage_shell_cargo",
+        2556
+      ],
+      "face": [
+        "salvage_shell_goggles_mask",
+        1450
+      ],
+      "gloves": [
+        "salvage_shell_gloves",
+        1824
+      ],
+      "head": [
+        "salvage_shell_hard_hat",
+        2244
+      ],
+      "pouches": [
+        "salvage_shell_tool_pockets",
+        1256
+      ],
+      "shoes": [
+        "salvage_shell_boots",
+        5832
+      ],
+      "top": [
+        "salvage_shell_long_coat",
+        4396
+      ],
+      "vest": [
+        "salvage_shell_padded_vest",
+        1740
+      ]
+    },
+    "clothing": 25094
+  }
+}

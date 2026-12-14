@@ -87,6 +87,9 @@ func reset_all() -> void:
 	weapon.reset()
 	for target in targets.get_children():
 		target.reset()
+	var squad := get_node_or_null("../Salvage")
+	if squad:
+		squad.reset()
 
 
 func _panel_style() -> StyleBoxFlat:
@@ -158,7 +161,7 @@ func _build_bottom_bar() -> void:
 	box.add_child(stamina_bar)
 
 	var hints := Label.new()
-	hints.text = "WASD move   W x2 run   +Shift sprint   C slide   Ctrl crouch on/off   Space vault   LMB fire   RMB aim   R reload   G grenade\nWheel zoom   Tab camera   F1 tuning   F9 reset   Esc quit"
+	hints.text = "WASD move   W x2 run   +Shift sprint   C slide   Ctrl crouch on/off   Space vault   LMB fire   RMB aim   R reload   G grenade\nWheel zoom   Tab camera   F1 tuning   F3 enemies on/off   F9 reset   Esc quit"
 	hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hints.add_theme_font_size_override("font_size", 13)
 	hints.add_theme_color_override("font_outline_color", Color.BLACK)

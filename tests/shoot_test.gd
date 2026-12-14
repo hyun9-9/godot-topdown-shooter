@@ -9,7 +9,7 @@ var fails := 0
 
 
 func _initialize() -> void:
-	_run()
+	_run.call_deferred()
 
 
 func _frames(n: int) -> void:
@@ -34,6 +34,7 @@ func _check(name: String, ok: bool, detail: String = "") -> void:
 func _run() -> void:
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
+	main.get_node("Salvage").set_practice(true)
 	var p: PlayerScript = main.get_node("Player")
 	var w: WeaponScript = p.get_node("Weapon")
 	var cam: Camera3D = main.get_node("CameraRig/Camera3D")

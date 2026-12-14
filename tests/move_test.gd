@@ -18,7 +18,7 @@ var sk: Skeleton3D
 
 
 func _initialize() -> void:
-	_run()
+	_run.call_deferred()
 
 
 func _step(aim: Vector3 = AIM) -> void:
@@ -48,6 +48,10 @@ func _bone_world(bone: String) -> Vector3:
 
 
 func _reset() -> void:
+	# 정해 둔 이동 경로에 순찰 중인 캐릭터가 끼어들지 않도록 F3 연습 상태로 측정한다.
+	var squad := p.get_node_or_null("../Salvage")
+	if squad:
+		squad.set_practice(true)
 	for a in ["move_forward", "move_back", "move_left", "move_right", "run", "crouch", "slide", "fire"]:
 		Input.action_release(a)
 	p.global_position = Vector3(0, 0.05, 2)

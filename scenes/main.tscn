@@ -1,4 +1,4 @@
-[gd_scene load_steps=36 format=3]
+[gd_scene load_steps=37 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/props/drum.tscn" id="p_drum"]
 [ext_resource type="PackedScene" path="res://scenes/props/drum_red.tscn" id="p_drum_red"]
@@ -10,6 +10,7 @@
 [ext_resource type="Shader" path="res://shaders/grid.gdshader" id="3_grid"]
 [ext_resource type="Script" path="res://scripts/hud.gd" id="4_hud"]
 [ext_resource type="PackedScene" path="res://scenes/target.tscn" id="5_target"]
+[ext_resource type="Script" path="res://scripts/salvage_squad.gd" id="salvage"]
 
 [sub_resource type="Environment" id="env"]
 background_mode = 1
@@ -362,3 +363,6 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 0.44, -6.4)
 
 [node name="DrumRed2" parent="Props" instance=ExtResource("p_drum_red")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.4, 0.44, -9.2)
+
+[node name="Salvage" type="Node3D" parent="."]
+script = ExtResource("salvage")

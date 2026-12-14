@@ -13,7 +13,7 @@ var cam: Camera3D
 
 
 func _initialize() -> void:
-	_run()
+	_run.call_deferred()
 
 
 func _frames(n: int) -> void:
@@ -44,6 +44,7 @@ func _angle_diff(a: float, b: float) -> float:
 func _run() -> void:
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
+	main.get_node("Salvage").set_practice(true)
 	p = main.get_node("Player")
 	ch = p.get_node("Character")
 	ch.lower_delay = 1e6  # 기존 검사는 총을 겨눈 자세로 돌린다 (내리는 자세는 carry_test에서 따로 검사)

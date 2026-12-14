@@ -19,6 +19,7 @@ var _hint: Label
 
 
 func _ready() -> void:
+	add_to_group("outfit_panel")
 	layer = 20
 	_panel = PanelContainer.new()
 	_panel.position = Vector2(276, 16)        # 왼쪽 위의 상태 표시(HUD) 오른쪽
