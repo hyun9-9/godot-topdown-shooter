@@ -4,7 +4,9 @@ extends "res://tests/move_test.gd"
 ## 미끄러지지 않고, 소총이 총알이 나가는 자리에 있고, 두 손이 소총에 붙어 있는지 확인한다.
 ## 기존 캐릭터와 공용 모션을 건드리지 않았는지도 본다.
 
-const SCENE := "res://scenes/claude_trooper.tscn"
+## 실행 인수 맨 뒤에 -- --light 를 붙이면 경량형으로 같은 동작과 등판 이음새를 검사한다.
+const ORIGINAL := "res://scenes/claude_trooper.tscn"
+const LIGHT := "res://scenes/claude_trooper_light.tscn"
 
 var body: MeshInstance3D
 var vertices: PackedVector3Array
@@ -67,19 +69,42 @@ func _record_hands() -> void:
 	right_hand = _bone_world("RightHand")
 
 
+## UV 경계에서 나뉜 점은 위치와 뼈 가중치가 모두 같아야 움직일 때도 같은 점이다.
+## 배낭을 뺀 몸의 모든 모서리에 면이 둘씩 붙어 있는지 본다.
+func _check_closed_body(indices: PackedInt32Array) -> void:
+	var points := {}
+	var ids := PackedInt32Array()
+	for i in vertices.size():
+		var key := [vertices[i], bone_ids.slice(i * 4, i * 4 + 4), bone_weights.slice(i * 4, i * 4 + 4)]
+		if not points.has(key):
+			points[key] = points.size()
+		ids.append(points[key])
+	var edges := {}
+	for i in range(0, indices.size(), 3):
+		for j in 3:
+			var a := ids[indices[i + j]]
+			var b := ids[indices[i + (j + 1) % 3]]
+			var edge := Vector2i(mini(a, b), maxi(a, b))
+			edges[edge] = edges.get(edge, 0) + 1
+	var unmatched := edges.size() - edges.values().count(2)
+	_check("sealed body without backpack", unmatched == 0 and not edges.is_empty(),
+		"%d unmatched edges of %d" % [unmatched, edges.size()])
+
+
 func _run() -> void:
 	# 0) 선택 화면에 등록돼 있다
+	var scene_path := LIGHT if OS.get_cmdline_user_args().has("--light") else ORIGINAL
 	var select: Node = load("res://scenes/character_select.tscn").instantiate()
 	var names: PackedStringArray = select.character_names
 	var listed := -1
 	for i in select.game_scenes.size():
-		if select.game_scenes[i].resource_path == SCENE:
+		if select.game_scenes[i].resource_path == scene_path:
 			listed = i
 	_check("listed on the select screen", listed >= 0 and names.size() == select.game_scenes.size(),
 		"entry %d of %d: %s" % [listed + 1, names.size(), names[listed] if listed >= 0 else "-"])
 	select.free()
 
-	var main: Node = load(SCENE).instantiate()
+	var main: Node = load(scene_path).instantiate()
 	await process_frame
 	root.add_child(main)
 	p = main.get_node("Player")
@@ -103,6 +128,8 @@ func _run() -> void:
 	vertices = arrays[Mesh.ARRAY_VERTEX]
 	bone_ids = arrays[Mesh.ARRAY_BONES]
 	bone_weights = arrays[Mesh.ARRAY_WEIGHTS]
+	if scene_path == LIGHT:
+		_check_closed_body(arrays[Mesh.ARRAY_INDEX])
 
 	# 2) 공용 모션 묶음은 그대로다 (복사본만 고쳤다)
 	var shared: AnimationLibrary = load("res://assets/anim/rifle_locomotion.res")
