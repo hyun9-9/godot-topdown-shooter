@@ -59,11 +59,12 @@ func _ready() -> void:
 		choice.pressed.connect(_select.bind(i))
 		card.add_child(choice)
 		choices.append(choice)
-	var initial := 0
+	var initial := maxi(0, character_names.find("Claude Trooper"))
 	if get_tree().has_meta("workshop_new_slot"):
 		get_tree().remove_meta("workshop_new_slot")
 		if custom_index >= 0:
 			initial = custom_index
+	selected = initial
 	_select(initial)
 	choices[initial].grab_focus()
 	deploy.pressed.connect(_start)

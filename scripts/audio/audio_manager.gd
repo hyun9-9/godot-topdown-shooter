@@ -54,6 +54,8 @@ const UNIT_SIZE := 32.0
 const POOL_3D := 20
 const POOL_FLAT := 8
 const SILENT_DB := -60.0
+## 끝날 때 믹서가 멈춘 소리를 정리하도록 기다리는 시간 (믹스 한 번은 보통 10~25ms)
+const EXIT_MIX_WAIT_MS := 100
 
 ## 끄면 피치를 바꾸지 않는다 (사운드 테스트 화면에서 비교용)
 var pitch_variation := true
@@ -104,6 +106,21 @@ func _ready() -> void:
 	for bus in DEFAULT_VOLUMES:
 		set_volume(bus, DEFAULT_VOLUMES[bus], false)
 	load_settings()
+
+
+## 게임이 끝날 때(자동 로드는 씬보다 늦게 트리에서 나간다) 재생을 멈추고 믹서 스레드를 잠깐 기다린다.
+## stop()은 멈추라는 표시만 하고, 재생 객체는 믹서가 다음 믹스에서 놓아준다. 기다리지 않고 끝나면
+## 재생 중이던 BGM의 AudioStreamPlaybackWAV가 새는 것으로 남는다.
+## --quit-after처럼 종료 알림 없이 끝나는 경우도 있어서 await가 아니라 여기서 바로 기다린다
+func _exit_tree() -> void:
+	_stop_fade(&"bgm")
+	_stop_fade(&"ambience")
+	_stop_all(_music)
+	_stop_all(_air)
+	_stop_all(_pool_flat)
+	for speaker in _pool_3d:
+		speaker.stop()
+	OS.delay_msec(EXIT_MIX_WAIT_MS)
 
 
 func _ensure_buses() -> void:
