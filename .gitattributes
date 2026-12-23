@@ -1,2 +1,5 @@
 # 줄바꿈을 바꾸지 않는다 (Windows와 Linux에서 같은 내용으로 보이게)
 * -text
+
+# Windows 배치 파일의 CRLF 줄바꿈을 공백 검사에서 허용한다.
+*.bat whitespace=cr-at-eol
