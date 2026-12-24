@@ -1,5 +1,5 @@
 extends SceneTree
-## 같은 승합차 뒤의 세 보행과 탁 트인 곳의 뒤쪽 접근을 비교한다. 60Hz 물리 기준.
+## 같은 승합차 뒤의 보행과 탁 트인 곳의 전력질주·뒤쪽 접근을 비교한다. 60Hz 물리 기준.
 
 const Character := preload("res://src/character/character.gd")
 const Guard := preload("res://src/patrol/guard.gd")
@@ -44,6 +44,7 @@ func _run() -> void:
 	AudioServer.set_bus_mute(0, true)
 	await _moving_patrol()
 	await _range_and_cover()
+	await _sprint()
 	await _behind_van()
 	await _open_lane()
 	await _wall_and_reset()
@@ -80,6 +81,7 @@ func _place(post: Vector2, at: Vector3) -> void:
 	_guard.head_start = 0.0
 	_person.move_direction = Vector3.ZERO
 	_person.wants_run = false
+	_person.wants_sprint = false
 	_person.wants_crouch = false
 	current_scene.restart()
 	_person.global_position = at
@@ -92,7 +94,7 @@ func _place(post: Vector2, at: Vector3) -> void:
 
 func _range_and_cover() -> void:
 	# 열린 차로에서 등 뒤의 한 걸음을 재현한다. 근접 시야 1.2m 바깥에서만 비교한다.
-	for radius in [Character.CROUCH_RADIUS, Character.WALK_RADIUS, Character.RUN_RADIUS]:
+	for radius in [Character.CROUCH_RADIUS, Character.WALK_RADIUS, Character.RUN_RADIUS, Character.SPRINT_RADIUS]:
 		for offset in [-0.05, 0.05]:
 			await _place(Vector2.ZERO, Vector3(0, 0, radius + offset))
 			_person.footstep.emit(_person.position, radius)
@@ -109,6 +111,20 @@ func _range_and_cover() -> void:
 	_patrol.watch(_person)
 	await _ticks(2)
 	_check(_guard.state == Guard.State.PATROL, "unwatched steps do not replay")
+
+
+## 같은 길에서만 비교한다. 일반 달리기 반경 밖에서 병사가 전력질주 발소리에 반응한다.
+func _sprint() -> void:
+	for sprint in [false, true]:
+		await _place(Vector2.ZERO, Vector3(-1.2, 0, 9.0))
+		_person.move_direction = Vector3.RIGHT
+		_person.wants_run = not sprint
+		_person.wants_sprint = sprint
+		await _ticks(32)
+		_check(not _steps.is_empty(), "moving in open lane")
+		_check(_steps.has(Character.SPRINT_RADIUS) == sprint, "sprint footstep at speed")
+		_check((_guard.state == Guard.State.LISTEN) == sprint, "only sprint audible at nine metres")
+		_check(not _patrol.detected and not _shots, "sound alone does not start a fight")
 
 
 func _behind_van() -> void:

@@ -16,10 +16,12 @@ signal disturbance(origin:Vector3,radius:float)
 enum State { IDLE, WALK, RUN, CROUCH, DOWN }
 
 ## 발소리가 들리는 거리 (m)
+const SPRINT_RADIUS := 10.0
 const RUN_RADIUS := 8.0
 const WALK_RADIUS := 3.5
 const CROUCH_RADIUS := 1.4
 ## 한 걸음의 길이 (m)
+const SPRINT_STRIDE := 1.48
 const RUN_STRIDE := 1.23
 const WALK_STRIDE := 0.6
 const CROUCH_STRIDE := 0.4
@@ -47,6 +49,7 @@ const LEG_CENTER := 0.02
 @export_group("Speed")
 @export var walk_speed := 2.2
 @export var run_speed := 4.8
+@export var sprint_speed := 6.5
 @export var crouch_speed := 1.2
 @export var acceleration := 18.0
 @export var deceleration := 24.0
@@ -65,10 +68,16 @@ var move_direction := Vector3.ZERO
 ## 바라볼 방향. 세계 좌표의 수평 벡터이고, 0이면 보던 쪽을 유지한다
 var look_direction := Vector3.ZERO
 var wants_run := false
+## 전력 질주. wants_run이 없어도 달린다
+var wants_sprint := false
+## 겨누기. 달리기와 전력 질주를 막고 걷거나 웅크려 움직인다. 바라볼 쪽은 look_direction으로 따로 채운다
+var wants_aim := false
 var wants_crouch := false
 
 # 판정 결과: 다른 쪽은 읽기만 한다
 var state := State.IDLE
+## 가려는 쪽으로 전력 질주하고 있는지. 이때도 state는 RUN이다
+var sprinting := false
 ## 웅크리고 있는지. 키를 뗐어도 머리 위가 막혀 있으면 true다
 var crouched := false
 ## 지금 키 (m). 충돌체와 모델이 함께 이 값을 따른다
@@ -131,6 +140,7 @@ func revive() -> void:
 	state = State.IDLE
 	velocity = Vector3.ZERO
 	_step_progress = 0.5
+	_clear_motion()
 	_model.stand_up()
 
 
@@ -150,10 +160,18 @@ func _on_hurt(amount: float, direction: Vector3) -> void:
 
 func _on_died(direction: Vector3) -> void:
 	state = State.DOWN
+	_clear_motion()
 	_clear_limp()
 	# 쓰러진 자리의 선 캡슐에 총알이 맞지 않게 한다. 바닥과 벽에는 계속 닿는다
 	collision_layer = 0
 	_model.fall(global_basis.inverse() * _room_to_fall(direction), _hit_offset.x)
+
+
+## 쓰러지거나 되살아날 때 질주와 겨누기 자세를 푼다
+func _clear_motion() -> void:
+	sprinting = false
+	_model.sprinting = false
+	_model.guarding = false
 
 
 func _clear_limp() -> void:
@@ -194,6 +212,8 @@ func _physics_process(delta: float) -> void:
 	_move(delta)
 	_turn(delta)
 	_update_state()
+	_model.sprinting = sprinting
+	_model.guarding = wants_aim
 	# 부딪혀 멈췄으면 걷는 동작도 멈추도록, 바라던 속도가 아니라 충돌 뒤의 속도를 넘긴다
 	var crouch_amount := inverse_lerp(stand_height, crouch_height, height)
 	_model.animate(global_basis.inverse() * velocity, state == State.RUN, crouch_amount, delta)
@@ -226,6 +246,10 @@ func _move(delta: float) -> void:
 	var speed := walk_speed
 	if crouched:
 		speed = crouch_speed
+	elif wants_aim:
+		speed = walk_speed
+	elif wants_sprint:
+		speed = sprint_speed
 	elif wants_run:
 		speed = run_speed
 	# 부상 중에도 방향과 달리기는 자유롭게 바꿀 수 있다
@@ -233,7 +257,9 @@ func _move(delta: float) -> void:
 	# 길이를 1로 제한해서 대각선으로 가도 빨라지지 않는다
 	var target := Vector3(move_direction.x, 0.0, move_direction.z).limit_length() * speed
 	var planar := Vector3(velocity.x, 0.0, velocity.z)
-	planar = planar.move_toward(target, (deceleration if target.is_zero_approx() else acceleration) * delta)
+	# 반대쪽으로 꺾을 때도 멈출 때처럼 제동해서, 돌아선 몸이 뒤로 미끄러지는 시간을 줄인다
+	var braking := target.is_zero_approx() or planar.dot(target) < 0.0
+	planar = planar.move_toward(target, (deceleration if braking else acceleration) * delta)
 	velocity = Vector3(planar.x, velocity.y, planar.z)
 	if not is_on_floor():
 		velocity += get_gravity() * delta
@@ -257,7 +283,10 @@ func _count_steps(distance: float, grounded: bool, delta: float) -> void:
 	var stride := WALK_STRIDE
 	var radius := WALK_RADIUS
 	# 달리다가 키를 놓거나 몸을 낮춰도 속도가 실제로 줄어야 조용해진다.
-	if speed > walk_speed + 0.1:
+	if speed > run_speed + 0.1:
+		stride = SPRINT_STRIDE
+		radius = SPRINT_RADIUS
+	elif speed > walk_speed + 0.1:
 		stride = RUN_STRIDE
 		radius = RUN_RADIUS
 	elif crouched and speed <= crouch_speed + 0.1:
@@ -283,4 +312,6 @@ func _update_state() -> void:
 	elif Vector2(velocity.x, velocity.z).length() < MOVING_SPEED:
 		state = State.IDLE
 	else:
-		state = State.RUN if wants_run else State.WALK
+		state = State.RUN if (wants_run or wants_sprint) and not wants_aim else State.WALK
+	# 급히 돌아서며 아직 반대로 밀리는 동안은 질주로 치지 않는다
+	sprinting = state == State.RUN and wants_sprint and velocity.dot(move_direction * Vector3(1, 0, 1)) > 0.0

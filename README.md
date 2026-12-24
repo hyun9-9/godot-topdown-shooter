@@ -51,10 +51,11 @@
 
 | 조작 | 동작 |
 |---|---|
-| W · A · S · D | 화면을 기준으로 이동 |
-| 마우스 | 이동과 독립적으로 바라보는 방향 변경 |
-| Shift 누르기 | 달리기 |
-| Ctrl 누르기 | 웅크리기. Shift와 함께 누르면 웅크리기가 우선한다. |
+| W · A · S · D | 화면 기준으로 움직이며 가는 쪽을 본다. 멈추면 마지막 방향을 유지한다. |
+| 마우스 오른쪽 버튼 유지 | 커서를 향해 경계하며 옆이나 뒤로 걸을 수 있다. 놓으면 이동 중에는 진행 방향을 보고, 정지 중에는 보던 방향을 유지한다. |
+| Shift 유지 | 달리기 |
+| 왼쪽 Alt 유지 | 전력질주. Shift를 함께 누를 필요가 없다. 우클릭 중에는 걷는다. |
+| Ctrl 유지 | 웅크리기. 달리기와 전력질주보다 우선하며 우클릭 중에도 가능하다. |
 | F1 | 도움말과 주차장 목적지 이름·거리 열기·닫기. 처음에는 닫혀 있다. |
 | F2 | 체형을 유지한 채 남성·여성 전환 |
 | F3 | 보통 → 근육질 → 통통 → 비만 → 마름 순으로 체형 전환 |
@@ -148,6 +149,7 @@ godot --headless --path lab --script "$PWD/tools/resource_export/export_patrol.g
 godot --headless --path lab --fixed-fps 60 --script res://tests/parking_assets_test.gd
 python3 tools/resource_export/parking/build.py --check
 godot --headless --path game --fixed-fps 60 --script res://tests/movement_test.gd
+godot --headless --path game --fixed-fps 60 --script res://tests/gait_test.gd
 godot --headless --path game --fixed-fps 60 --script res://tests/appearance_test.gd
 godot --headless --path game --fixed-fps 60 --script res://tests/wardrobe_test.gd
 godot --headless --path lab --fixed-fps 60 --script res://tests/body_fit_test.gd

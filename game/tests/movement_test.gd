@@ -9,7 +9,7 @@ const QuarterCamera := preload("res://src/player/quarter_camera.gd")
 const CHARACTER_SCENE := preload("res://src/character/character.tscn")
 
 const SCREEN := Vector2(1600, 900)
-const KEYS: Array[Key] = [KEY_W, KEY_A, KEY_S, KEY_D, KEY_SHIFT, KEY_CTRL]
+const KEYS: Array[Key] = [KEY_W, KEY_A, KEY_S, KEY_D, KEY_SHIFT, KEY_ALT, KEY_CTRL]
 const COMPASS: Array[Vector3] = [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]
 ## 경계 안쪽 면까지의 거리 (m)
 const YARD_HALF := 15.0
@@ -37,7 +37,8 @@ func _initialize() -> void:
 	root.size = Vector2i(SCREEN)
 	for scenario: Callable in [
 		_spawns_ready_to_play, _walks_by_screen_direction, _diagonal_is_not_faster, _runs_while_shift_is_held,
-		_crouch_lowers_body_and_beats_run, _faces_the_mouse, _low_passage_needs_crouch, _walls_stop_the_character,
+		_crouch_lowers_body_and_beats_run, _faces_mouse_while_aiming, _free_look_release, _tap_and_interact,
+		_sprint_and_brake, _low_passage_needs_crouch, _walls_stop_the_character,
 		_camera_follows_at_fixed_angle, _characters_are_independent, _wandering_is_reproducible,
 	]:
 		var before := _failures
@@ -68,7 +69,7 @@ func _spawns_ready_to_play() -> void:
 func _walks_by_screen_direction() -> void:
 	for case: Array in [[KEY_W, Vector2.UP], [KEY_S, Vector2.DOWN], [KEY_A, Vector2.LEFT], [KEY_D, Vector2.RIGHT]]:
 		await _restart()
-		# 몸이 어디를 보든 키는 화면을 기준으로 움직인다. 몸을 화면 위아래나 좌우와 어긋나게 돌려 두고 잰다
+		# 커서를 엉뚱한 위치에 둬도 걸음과 몸 모두 화면 기준으로 키를 따른다.
 		_point(SCREEN * Vector2(0.8, 0.75))
 		await _ticks(20)
 		var key: Key = case[0]
@@ -77,6 +78,12 @@ func _walks_by_screen_direction() -> void:
 		await _ticks(30)
 		_near(await _measure_speed(), _player.walk_speed, 0.01, "walk speed with " + OS.get_keycode_string(key))
 		_check(_player.state == Character.State.WALK, "state is WALK while walking")
+		_check(-_player.global_basis.z.dot(_player.velocity.normalized()) > 0.999, "body faces travel")
+		var facing := _player.global_basis.z
+		_hold([])
+		_point(SCREEN * Vector2(0.12, 0.3))
+		await _ticks(30)
+		_check(_player.global_basis.z.is_equal_approx(facing), "idle ignores cursor")
 		var moved := _camera.unproject_position(_player.global_position) - _camera.unproject_position(start)
 		_check(moved.normalized().dot(case[1]) > 0.999, "%s moves %s on screen, got %s" % [OS.get_keycode_string(key), case[1], moved])
 
@@ -127,13 +134,14 @@ func _crouch_lowers_body_and_beats_run() -> void:
 	_check_body(_player.stand_height, "standing again")
 
 
-func _faces_the_mouse() -> void:
-	# 걷는 중에도 몸은 커서를 향한다. 지면 위의 직선은 화면에서도 직선이라서 화면에서 방향을 비교할 수 있다
+func _faces_mouse_while_aiming() -> void:
+	# 우클릭 중에만 지면에 투영한 커서를 바라본다. 정지와 옆걸음 모두 여덟 방향으로 확인한다.
 	for keys: Array in [[], [KEY_D]]:
 		for i in 8:
 			await _restart()
 			var cursor := SCREEN * 0.5 + Vector2.from_angle(TAU * i / 8.0) * 320.0
 			_point(cursor)
+			_aim(true)
 			_hold(keys)
 			await _ticks(40)
 			var feet := _camera.unproject_position(_player.global_position)
@@ -146,6 +154,93 @@ func _faces_the_mouse() -> void:
 	_point(_camera.unproject_position(_player.global_position))
 	await _ticks(20)
 	_near(_player.rotation.y, yaw, 0.001, "yaw with the cursor on the character")
+
+
+func _free_look_release() -> void:
+	_hold([KEY_D, KEY_SHIFT])
+	_point(SCREEN * Vector2(0.1, 0.5))
+	await _ticks(30)
+	var heading := _player.velocity.normalized()
+	_check(-_player.global_basis.z.dot(heading) > 0.999, "run faces travel with cursor behind")
+	_aim(true)
+	await _ticks(27)
+	_check(_player.global_basis.z.dot(heading) > 0.98, "backpedal toward opposite side of cursor")
+	_check(_player.velocity.normalized().dot(heading) > 0.999, "aim does not redirect velocity")
+	_near(_player.velocity.length(), _player.walk_speed, 0.01, "aim over Shift")
+	_check(_player.get_node("Model").guarding, "hands ready")
+	_hold([KEY_D, KEY_ALT])
+	await _ticks(25)
+	_near(_player.velocity.length(), _player.walk_speed, 0.01, "aim over Alt")
+	_aim(false)
+	await _ticks(35)
+	_check(-_player.global_basis.z.dot(heading) > 0.999, "release faces travel again")
+	_check(_player.sprinting, "holding Alt resumes sprint on release")
+	_hold([])
+	await _ticks(30)
+	_aim(true)
+	_point(SCREEN * Vector2(0.1, 0.5))
+	await _ticks(25)
+	var idle := _player.global_basis.z
+	_aim(false)
+	_point(SCREEN * Vector2(0.9, 0.1))
+	await _ticks(20)
+	_check(_player.global_basis.z.is_equal_approx(idle), "idle holds last heading on release")
+	_check(not _player.get_node("Model").guarding, "hands relaxed")
+
+
+func _tap_and_interact() -> void:
+	var right := _camera.global_basis.x
+	_hold([KEY_A])
+	await _ticks(24)
+	_hold([KEY_D])
+	await _ticks(2)
+	_hold([])
+	await _ticks(25)
+	_check(-_player.global_basis.z.dot(right) > 0.999, "short tap completes the turn")
+	_hold([KEY_D, KEY_W])
+	await _ticks(32)
+	var diagonal := _player.global_basis.z
+	_hold([KEY_W])
+	await _ticks(2)
+	_hold([])
+	await _ticks(18)
+	_check(_player.global_basis.z.is_equal_approx(diagonal), "staggered release retains diagonal")
+	var controller := current_scene.get_node("LocalPlayer")
+	_point(SCREEN * Vector2(0.90, 0.1))
+	_aim(true)
+	for tick in 24:
+		controller.work_target = _player.global_position - right
+		await physics_frame
+	_check(_player.global_basis.z.dot(right) > 0.999, "working at rest overrides cursor")
+	_aim(false)
+	await _ticks(24)
+	_check(_player.global_basis.z.dot(right) > 0.999, "finishing a task clears old heading")
+
+
+func _sprint_and_brake() -> void:
+	_point(SCREEN * Vector2(0.04, 0.72))
+	_hold([KEY_ALT])
+	await _ticks(5)
+	_check(_player.state == Character.State.IDLE and not _player.sprinting, "Alt alone stands still")
+	_hold([KEY_W, KEY_D, KEY_ALT])
+	await _ticks(35)
+	_near(_player.velocity.length(), _player.sprint_speed, 0.01, "diagonal sprint")
+	_check(_player.sprinting and _player.state == Character.State.RUN, "sprint counts as running")
+	var heading := _player.velocity.normalized()
+	_check(-_player.global_basis.z.dot(heading) > 0.999, "sprint faces travel")
+	_hold([KEY_S, KEY_A, KEY_ALT])
+	await _ticks(4)
+	_check(_player.velocity.dot(heading) > 0.0 and _player.velocity.length() < _player.sprint_speed, "brakes before reversing")
+	await _ticks(52)
+	_check(_player.velocity.normalized().dot(heading) < -0.999, "reaccelerates")
+	_check(_player.global_basis.z.dot(heading) > 0.999, "faces new direction")
+	_hold([KEY_S, KEY_A, KEY_CTRL, KEY_ALT, KEY_SHIFT])
+	await _ticks(28)
+	_near(_player.velocity.length(), _player.crouch_speed, 0.01, "crouch beats both running speeds")
+	_check(not _player.sprinting and _player.state == Character.State.CROUCH, "crouch ends sprint")
+	_hold([])
+	await _ticks(20)
+	_check(_player.state == Character.State.IDLE, "released keys")
 
 
 func _low_passage_needs_crouch() -> void:
@@ -288,6 +383,7 @@ func _wander(changes: int) -> PackedVector3Array:
 
 ## 시작 장면을 새로 열어 연습장으로 들어가고 인물이 땅에 설 때까지 기다린다
 func _restart() -> void:
+	_aim(false)
 	_hold([])
 	_point(SCREEN * Vector2(0.5, 0.2))
 	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
@@ -313,10 +409,24 @@ func _hold(keys: Array) -> void:
 		var event := InputEventKey.new()
 		event.keycode = key
 		event.physical_keycode = key
+		if key == KEY_ALT:
+			event.location = KEY_LOCATION_LEFT
 		event.pressed = key in keys
 		event.shift_pressed = KEY_SHIFT in keys
 		event.ctrl_pressed = KEY_CTRL in keys
+		event.alt_pressed = KEY_ALT in keys
 		Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func _aim(held: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_RIGHT
+	e.pressed = held
+	e.position = root.get_mouse_position()
+	e.global_position = e.position
+	e.button_mask = MOUSE_BUTTON_MASK_RIGHT if held else 0
+	Input.parse_input_event(e)
 	Input.flush_buffered_events()
 
 
@@ -324,6 +434,10 @@ func _point(at: Vector2) -> void:
 	var event := InputEventMouseMotion.new()
 	event.position = at
 	event.global_position = at
+	if DisplayServer.get_name() != "headless":
+		root.warp_mouse(at)
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		event.button_mask = MOUSE_BUTTON_MASK_RIGHT
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
 
