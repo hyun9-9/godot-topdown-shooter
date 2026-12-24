@@ -1,0 +1,70 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="cardboard"]
+albedo_color = Color(0.72, 0.53, 0.33, 1)
+roughness = 0.95
+
+[sub_resource type="StandardMaterial3D" id="tape"]
+albedo_color = Color(0.9, 0.79, 0.55, 1)
+roughness = 0.6
+
+[sub_resource type="StandardMaterial3D" id="paper"]
+albedo_color = Color(0.94, 0.92, 0.85, 1)
+
+[sub_resource type="StandardMaterial3D" id="print"]
+albedo_color = Color(0.15, 0.23, 0.25, 1)
+
+[sub_resource type="BoxMesh" id="box"]
+material = SubResource("cardboard")
+size = Vector3(0.4, 0.26, 0.3)
+
+[sub_resource type="BoxMesh" id="strip"]
+material = SubResource("tape")
+size = Vector3(0.06, 0.264, 0.304)
+
+[sub_resource type="BoxMesh" id="label"]
+material = SubResource("paper")
+size = Vector3(0.114, 0.003, 0.14)
+
+[sub_resource type="BoxMesh" id="address"]
+material = SubResource("print")
+size = Vector3(0.078, 0.002, 0.011)
+
+[sub_resource type="BoxMesh" id="mark"]
+material = SubResource("print")
+size = Vector3(0.023, 0.082, 0.003)
+
+[node name="Carton" type="MeshInstance3D"]
+mesh = SubResource("box")
+
+[node name="Tape" type="MeshInstance3D" parent="."]
+mesh = SubResource("strip")
+
+[node name="Label" type="MeshInstance3D" parent="."]
+position = Vector3(0.111, 0.131, 0.037)
+rotation = Vector3(0, -0.065, 0)
+mesh = SubResource("label")
+
+[node name="Code" type="MeshInstance3D" parent="Label"]
+position = Vector3(0, 0.002, -0.036)
+scale = Vector3(1, 1, 2.3)
+mesh = SubResource("address")
+
+[node name="Address" type="MeshInstance3D" parent="Label"]
+position = Vector3(0, 0.002, 0.013)
+mesh = SubResource("address")
+
+[node name="Address2" type="MeshInstance3D" parent="Label"]
+position = Vector3(-0.012, 0.002, 0.034)
+scale = Vector3(0.7, 1, 1)
+mesh = SubResource("address")
+
+[node name="Stripe" type="MeshInstance3D" parent="."]
+position = Vector3(-0.132, -0.046, 0.151)
+rotation = Vector3(0, 0, -0.52)
+mesh = SubResource("mark")
+
+[node name="Stripe2" type="MeshInstance3D" parent="."]
+position = Vector3(-0.09, -0.046, 0.151)
+rotation = Vector3(0, 0, -0.52)
+mesh = SubResource("mark")

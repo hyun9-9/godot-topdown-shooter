@@ -48,7 +48,12 @@ func _run() -> void:
 	for track in mixer.AMBIENCE_TRACKS:
 		files += 1
 		missing += 0 if ResourceLoader.exists(mixer.PACK + "ambience/%s.wav" % track) else 1
-	_check("sound pack files", files == 210 and missing == 0, "%d files, %d missing" % [files, missing])
+	_check("sound pack files", files == 226 and missing == 0, "%d files, %d missing" % [files, missing])
+	_check("building sounds", mixer.variation_count(&"door/open") == 1 and mixer.variation_count(&"door/close") == 1
+			and mixer.variation_count(&"items/search") == 3, "two door cues and three searches")
+	_check("parking sounds", mixer.variation_count(&"combat/raise") == 2 and mixer.variation_count(&"combat/report") == 4
+			and mixer.variation_count(&"combat/pass") == 2 and mixer.variation_count(&"combat/brass") == 3,
+			"2 raise, 4 reports, 2 passes, 3 brass")
 
 	# 1-2) 변형 수는 재질마다 다를 수 있다: 번호가 이어서 있는 파일까지만 세고, 고를 때 그 안에서만 고른다
 	var few := &"surface/wood/slide"
@@ -93,6 +98,11 @@ func _run() -> void:
 		if mixer.play(&"combat/shot", Vector3.ZERO) > 0:
 			burst += 1
 	_check("overlap limit", burst == 6, "%d of 12 played at once" % burst)
+
+	# 고정 틱 검사가 실제 오디오보다 빠를 때 앞선 여섯 발이 다음 검사의 재생 자리를 점유하지 않게 한다.
+	for speaker: AudioStreamPlayer3D in mixer._pool_3d:
+		speaker.stop()
+	await physics_frame
 
 	# 4) BGM과 환경음: 바꾸면 서서히 넘어가고 반복 재생된다
 	mixer.play_bgm("menu", 0.1)

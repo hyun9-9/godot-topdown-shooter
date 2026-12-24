@@ -45,7 +45,7 @@ def group(names, dense, wanted):
 
 def fields(P, names, dense):
     """옷의 범위를 정할 때 쓰는 값들 (모두 설계 자세, 단위 m)."""
-    out = {"y": P[:, 1], "ground": float(P[:, 1].min())}
+    out = {"y": P[:, 1]}
     neck = DESIGN["Head"] - DESIGN["Neck"]
     neck /= np.linalg.norm(neck)
     out["above_neck"] = (P - DESIGN["Neck"]) @ neck                                 # 목 뼈 시작점에서 머리 쪽으로
@@ -80,6 +80,25 @@ def boots(v):
     return v["leg_Left"] * (v["past_ankle_Left"] + 0.11) + v["leg_Right"] * (v["past_ankle_Right"] + 0.11) - rest   # 발목 11cm 위부터
 
 
+def shoe_height(p):
+    # 다리를 벌린 설계 자세의 기울기를 되돌린다.
+    angle = np.radians(body.skeleton["leg_spread_deg"])
+    height = p[:, 1] * np.cos(angle) - np.abs(p[:, 0]) * np.sin(angle)
+    return height - height.min()
+
+
+def support_heel(p):
+    # 발바닥의 아치가 그대로 드러나지 않도록 뒤꿈치 아래에만 두께를 보탠다.
+    height = shoe_height(p)
+    rear = np.clip((0.065 - p[:, 2]) / 0.145, 0.0, 1.0)
+    bottom = np.clip((0.095 - height) / 0.060, 0.0, 1.0)
+    gap = np.clip(height[rear > 0.85].min(initial=0.022) - 0.002, 0.0, 0.020)
+    drop = np.minimum(0.70 * height, gap * rear**2 * (3.0 - 2.0 * rear) * bottom)
+    angle = np.radians(body.skeleton["leg_spread_deg"])
+    p[:, 0] += drop * np.sign(p[:, 0]) * np.sin(angle)
+    p[:, 1] -= drop * np.cos(angle)
+
+
 def gloves(v):
     rest = 1.0 - v["arm_Left"] - v["arm_Right"]
     return v["arm_Left"] * (v["past_wrist_Left"] + 0.03) + v["arm_Right"] * (v["past_wrist_Right"] + 0.03) - rest  # 손목 3cm 위부터
@@ -96,7 +115,7 @@ ITEMS = {
     "basic_shirt": dict(slot="top", label="Basic shirt", cover=shirt, offset=0.010, smooth=6, tint="#6a7355",
                         trim=(lambda v: np.minimum(v["above_neck"] - 0.012, 0.085 - v["from_neck"]), (0.20, 0.20, 0.21))),   # 옷깃
     "basic_boots": dict(slot="shoes", label="Basic boots", cover=boots, offset=0.014, smooth=10, tint="#26262a",
-                        trim=(lambda v: v["ground"] + 0.045 - v["y"], (0.07, 0.07, 0.08))),                      # 밑창
+                        trim=(lambda v: 0.020 - shoe_height(v["garment"]), (0.07, 0.07, 0.08))),                 # 밑창
 }
 
 
@@ -172,7 +191,7 @@ def make(sex, name, rule, mesh):
     attrs = [mix(a, source) for a in (P, N, UV, dense, cover)]
     values = {k: mix(a, source) for k, a in v.items() if isinstance(a, np.ndarray)}
     faces, P1, N1, UV1, D1, C1, *rest = compact(faces, *attrs, *values.values())
-    values = dict(zip(values.keys(), rest), ground=v["ground"], belt=v["belt"])
+    values = dict(zip(values.keys(), rest), belt=v["belt"])
 
     # 2. 띄우고 문지른다 (같은 자리의 꼭짓점은 함께 움직인다)
     same, count = weld(P1)
@@ -191,6 +210,8 @@ def make(sex, name, rule, mesh):
         height = ((position - base) * normal).sum(axis=1)
         short = height < rule["offset"] * 0.7
         position[short] += normal[short] * (rule["offset"] * 0.7 - height[short])[:, None]
+    if name == "basic_boots":
+        support_heel(position)
     out_normal = vertex_normals(position, welded)
 
     # 3. 끝단을 몸 쪽으로 접어 넣는다
@@ -223,6 +244,7 @@ def make(sex, name, rule, mesh):
     # 4. 장식: 텍스처의 왼쪽 칸은 색 곱하기를 받는 옷감, 오른쪽 칸은 색이 정해진 장식
     colour_uv = np.tile([0.25, 0.5], (len(P2), 1))
     if rule["trim"] is not None:
+        values["garment"] = P2
         trim_value = rule["trim"][0](values)
         faces, source, is_trim = cut(faces, trim_value, keep_both=True)
         P2, N2, UV2, D2 = (mix(a, source) for a in (P2, N2, UV2, D2))
@@ -239,6 +261,14 @@ def make(sex, name, rule, mesh):
         colour_uv = np.concatenate([np.tile([0.25, 0.5], (len(P2) - len(order), 1)), np.tile([0.75, 0.5], (len(order), 1))])
     faces, P2, N2, UV2, D2, colour_uv = compact(faces, P2, N2, UV2, D2, colour_uv)
     N2 /= np.linalg.norm(N2, axis=1, keepdims=True) + 1e-12
+
+    if name == "basic_boots":
+        # 신발 밑면은 발 뼈에 고정한다. 발목 근처부터 원래의 정강이 가중치를 이어 준다.
+        blend = np.clip((shoe_height(P2) - 0.045) / 0.065, 0.0, 1.0)
+        blend = blend**2 * (3.0 - 2.0 * blend)
+        D2 *= blend[:, None]
+        feet = np.where(P2[:, 0] > 0, names.index("LeftFoot"), names.index("RightFoot"))
+        D2[np.arange(len(P2)), feet] += 1.0 - blend
 
     top = np.argsort(-D2, axis=1)[:, :4]
     weight = np.take_along_axis(D2, top, axis=1)

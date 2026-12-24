@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[node name="SearchLight" type="SpotLight3D"]
+position = Vector3(-0.17, 1.47, -0.27)
+rotation = Vector3(-0.261799, 0, 0)
+light_color = Color(0.91, 0.964, 1, 1)
+light_energy = 7.3
+light_specular = 0.24
+shadow_enabled = true
+shadow_bias = 0.035
+shadow_normal_bias = 0.32
+shadow_blur = 1.5
+spot_range = 10.0
+spot_attenuation = 0.35
+spot_angle = 26.0
+spot_angle_attenuation = 4.4

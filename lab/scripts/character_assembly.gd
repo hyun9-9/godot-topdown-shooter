@@ -8,6 +8,9 @@ extends Node
 
 const SoldierPose := preload("res://tools/soldier_pose.gd")
 const LAYER_SHADER := preload("res://shaders/character_layer.gdshader")
+const Garment := preload("res://shaders/garment.gdshader")
+const Fit := preload("res://scripts/body_fit.gd")
+const Style := preload("res://scripts/civilian_style.gd")
 const WeaponHands := preload("res://scripts/weapon_hands.gd")
 const OutfitPanel := preload("res://scripts/outfit_panel.gd")
 const SLATE_VISUAL := preload("res://assets/character/slate.res")
@@ -33,9 +36,13 @@ signal outfit_changed
 
 ## 고른 착장을 기억했다가 다음에 그대로 입을지. 테스트에서는 끈다 (Assembly.remember = false).
 static var remember := true
+static var save_path := SAVE_PATH
 static var _slots: Array = []
 
 var preset: Dictionary
+var build := "normal"
+var civilian_style := false
+var _base: ArrayMesh
 var skeleton: Skeleton3D
 var body: MeshInstance3D
 var hair: MeshInstance3D
@@ -60,19 +67,20 @@ func _ready() -> void:
 			child.visible = false          # Tactical Soldier의 모듈과 X Bot 메시
 	_attach_hands(str(preset.get("weapon", weapon)))
 	var sex := str(preset.get("body", "male"))
-	body = _attach("Body", load(BODY_DIR + sex + ".res"))
+	_base = load(BODY_DIR + sex + ".res")
+	body = _attach("Body", _base)
 	if body == null:
 		return
 	var skin_material := layer_material(Color(str(preset.get("skin", "#c89a7a"))))
 	skin_material.set_shader_parameter(&"use_albedo_tex", true)
 	skin_material.set_shader_parameter(&"albedo_tex", load(BODY_DIR + sex + "_albedo.res"))
 	body.material_override = skin_material
-	_dress()
 	var style := str(preset.get("hair", ""))
 	if not style.is_empty():
 		hair = _attach("Hair", load(HAIR_DIR + style + ".res"))
 		if hair:
 			hair.material_override = layer_material(Color(str(preset.get("hair_color", "#3a2a20"))), 0.7)
+	_dress()
 	if show_outfit_panel and not available_items().is_empty():
 		var panel := OutfitPanel.new()
 		panel.assembly = self
@@ -82,6 +90,8 @@ func _ready() -> void:
 ## 처음 입을 파츠를 입힌다. 지난번에 고른 착장이 저장돼 있으면 그것을, 없으면 캐릭터 정의의 "clothing"을 쓴다.
 ## 정의에는 슬롯마다 {"item": 이름, "tint": 색} 또는 이름만 적는다.
 func _dress() -> void:
+	var default_build := str(preset.get("build", "normal"))
+	build = default_build if default_build in Fit.BUILDS else "normal"
 	var saved = _saved_outfit()
 	if saved is Dictionary:
 		for item in _in_wearing_order(saved.values()):
@@ -90,6 +100,35 @@ func _dress() -> void:
 		_wear_preset()
 	_ready_done = true
 	_refresh_masks()
+
+
+## 모델과 의복만 다시 연결한다. 손 IK, 무기와 애니메이션은 같은 뼈대를 유지한다.
+func set_build(value: String) -> bool:
+	if value not in Fit.BUILDS or body == null:
+		return false
+	build = value
+	_refit()
+	_save_outfit()
+	outfit_changed.emit()
+	return true
+
+
+func _refit() -> void:
+	body.mesh = Fit.fit(_base, build, "body")
+	for slot in worn:
+		var item: Dictionary = worn[slot]
+		var part: MeshInstance3D = item.mesh
+		var shirt: bool = item.item == "basic_shirt"
+		var cargo: bool = worn.has("bottom") and worn.bottom.item == "cargo_trousers"
+		part.mesh = Fit.fit(item.original, build, slot, shirt and cargo)
+		if shirt:
+			part.material_override.set_shader_parameter("ease", Style.shirt_ease(worn.has("belt")))
+	var custom_hair := not str(preset.get("hair", "")).is_empty()
+	if civilian_style and not hair and not custom_hair:
+		hair = _attach("Hair", Style.hair(_base, str(preset.get("body", "male"))))
+		hair.material_override = layer_material(Style.HAIR_COLOR)
+	if hair:
+		hair.visible = (custom_hair or civilian_style) and not worn.has("head")
 
 
 func _wear_preset() -> void:
@@ -192,14 +231,20 @@ func wear(item: String, tint: Variant = null, refresh := true) -> bool:
 	var part := _attach(slot.to_pascal_case(), load(folder + str(definition["mesh"][sex])))
 	if part == null:
 		return false
-	var colour: Color = tint if tint is Color else Color(str(definition.get("default_tint", "#ffffff")))
-	var material := layer_material(colour, float(definition.get("roughness", 0.9)))
+	var default_color: String = definition.get("default_tint", "#ffffff")
+	if civilian_style:
+		default_color = Style.TINT.get(item, default_color)
+	var colour: Color = tint if tint is Color else Color(default_color)
+	var material := ShaderMaterial.new()
+	material.shader = Garment
+	material.set_shader_parameter("tint", colour)
+	material.set_shader_parameter("roughness", float(definition.get("roughness", 0.9)))
 	if definition.has("albedo"):
-		material.set_shader_parameter(&"use_albedo_tex", true)
 		material.set_shader_parameter(&"albedo_tex", load(folder + str(definition["albedo"])))
 	part.material_override = material
 	var mask: Texture2D = load(folder + str(definition["mask"][sex])) if definition.get("mask") is Dictionary else null
-	worn[slot] = {"item": item, "order": float(definition.get("order", 0)), "mesh": part, "mask": mask.get_image() if mask else null}
+	worn[slot] = {"item": item, "order": float(definition.get("order", 0)), "mesh": part,
+			"original": part.mesh, "mask": mask.get_image() if mask else null}
 	if refresh:
 		_refresh_masks()
 	return true
@@ -228,9 +273,11 @@ func _remove(slot: String) -> void:
 
 ## 세트의 파츠를 한 번에 입는다. 입고 있던 것은 모두 벗는다.
 func wear_set(set_name: String) -> bool:
-	var items: Array = available_sets().get(set_name, [])
+	var shared := Style.outfit(set_name)
+	var items: Array = shared.values() if not shared.is_empty() else available_sets().get(set_name, [])
 	if items.is_empty():
 		return false
+	civilian_style = not shared.is_empty()
 	for slot in worn.keys():
 		_remove(slot)
 	for item in _in_wearing_order(items):
@@ -241,6 +288,7 @@ func wear_set(set_name: String) -> bool:
 
 ## 모두 벗는다.
 func strip() -> void:
+	civilian_style = false
 	for slot in worn.keys():
 		_remove(slot)
 	_refresh_masks()
@@ -248,6 +296,10 @@ func strip() -> void:
 
 ## 캐릭터 정의에 적힌 처음 착장으로 되돌린다.
 func reset_outfit() -> void:
+	civilian_style = false
+	build = str(preset.get("build", "normal"))
+	if not build in Fit.BUILDS:
+		build = "normal"
 	for slot in worn.keys():
 		_remove(slot)
 	_wear_preset()
@@ -259,9 +311,17 @@ func reset_outfit() -> void:
 func _saved_outfit() -> Variant:
 	if not remember:
 		return null
-	var saved = read_preset(SAVE_PATH).get(preset_path) if FileAccess.file_exists(SAVE_PATH) else null
+	var all := read_preset(save_path) if FileAccess.file_exists(save_path) else {}
+	var saved = all.get(preset_path)
 	if not saved is Dictionary:
 		return null
+	# 기존 슬롯 사전은 그대로 두고 인물별 부가 정보만 별도 키에 적는다.
+	var styles = all.get("_appearance", {})
+	var style = styles.get(preset_path) if styles is Dictionary else null
+	if style is Dictionary:
+		if style.get("build", "") in Fit.BUILDS:
+			build = style.build
+		civilian_style = style.get("civilian", false) == true
 	var result := {}
 	for slot in saved:
 		if read_item(str(saved[slot])).get("slot") == slot:
@@ -272,12 +332,15 @@ func _saved_outfit() -> Variant:
 func _save_outfit() -> void:
 	if not remember or not _ready_done:
 		return
-	var all := read_preset(SAVE_PATH) if FileAccess.file_exists(SAVE_PATH) else {}
+	var all := read_preset(save_path) if FileAccess.file_exists(save_path) else {}
 	var current := {}
 	for slot in worn:
 		current[slot] = worn[slot]["item"]
 	all[preset_path] = current
-	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if not all.get("_appearance") is Dictionary:
+		all["_appearance"] = {}
+	all["_appearance"][preset_path] = {"build": build, "civilian": civilian_style}
+	var file := FileAccess.open(save_path, FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify(all, "  "))
 
@@ -285,6 +348,7 @@ func _save_outfit() -> void:
 ## 입은 파츠들의 마스크를 한 장으로 합쳐 몸의 재질에 건다. 마스크가 칠해진 살은 그려지지 않는다.
 ## (마스크는 밝기와 알파가 같은 LA8 그림이다. 알파가 있는 곳에 흰색을 찍는 방식으로 합친다.)
 func _refresh_masks() -> void:
+	_refit()
 	var combined: Image = null
 	var white: Image = null
 	for slot in worn:

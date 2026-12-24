@@ -1,0 +1,10 @@
+{
+	"res://assets/combat/casing.scn": "8614050309f4b4073848a6d1f6334ac7881a09fda1161131a50e7264d0eb62ad",
+	"res://assets/combat/impact.scn": "c4d2cd0dfc35f944652e914743400cecd9ca50841c52c78334ad56361dfa4cfe",
+	"res://assets/combat/magazine.scn": "4c17e59e2f46bc9f16f2f21b7a42d917a0c43e9441eb6fcd80fd5ad5775e64cd",
+	"res://assets/combat/muzzle.scn": "04b65b2368e09b772e95f6e9af7b54b8f32f10d959efe047f22291cc879e0869",
+	"res://scenes/casing.tscn": "6520c759c0670fd1514e679d6f82d856d8df0a99b30f11baf359f6b3e4a60e25",
+	"res://scenes/impact.tscn": "06fbe7d12b206b7f9818e84dcad0d07073359e061e003400be0adc1984a413e2",
+	"res://scenes/magazine.tscn": "2c973dfb2bfed16b1a6312f2e904fc88e37fea07cf98c0ff00e3e8e8d9f2a5e8",
+	"res://scenes/player.tscn": "ef0450b359fa89a0c27a22000cc4b89b0aaa8159d0f92d38066b3d7b74e8756c"
+}

@@ -1,8 +1,8 @@
 {
  "name": "basic_boots",
  "body": "female",
- "vertex_count": 978,
- "triangle_count": 1280,
+ "vertex_count": 1010,
+ "triangle_count": 1290,
  "bones": [
   "Hips",
   "Spine",

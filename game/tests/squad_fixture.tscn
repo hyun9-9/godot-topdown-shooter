@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://src/neighborhood/block.tscn" id="1"]
+[ext_resource type="Script" path="res://tests/squad_fixture.gd" id="2"]
+
+[node name="SquadFixture" instance=ExtResource("1")]
+script = ExtResource("2")

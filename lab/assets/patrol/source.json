@@ -1,0 +1,16 @@
+{
+	"res://assets/anim/rifle_locomotion.res": "bbf46e17f0a2d3b094cda8d9d2bad570259d8b92147e47d23ee81b9bec8ed0a9",
+	"res://assets/character/claude_trooper/body.res": "c967e682d30d5a6b353660bfe6ba20c5d27871fc796d4bd77ce9dd8fb8e543fb",
+	"res://assets/character/skeleton.scn": "d6e7fc7a476cac51931b6798486d83879589d78b59e4fc961f0c583cca74c7d8",
+	"res://assets/patrol/motion.res": "b6d8c0195d339d18c852d8dc3dce4d6af96e3cbc57faaab0546e87d4b4c4ecf9",
+	"res://assets/patrol/rifle.res": "182e622aa6f17664f6b8917f7e3d8b8960660b123fe02a72b7b3ec24374592fb",
+	"res://assets/patrol/skin.res": "8381db216c37ac85407df23e47911dd02329a6206ecd395931871554fb293ceb",
+	"res://scenes/character.tscn": "fe19580725f365da4fc49e351dbc11a39c1aa4119dc69c7cf0ffea3b6af379fb",
+	"res://scenes/claude_trooper.tscn": "4cb2ee5f9abab36b4bd9e3b51d8d391705573dce28a696eef702ab01a3338edb",
+	"res://scenes/player.tscn": "ef0450b359fa89a0c27a22000cc4b89b0aaa8159d0f92d38066b3d7b74e8756c",
+	"res://scripts/aim_offset_modifier.gd": "d16789e88d9e3998a771890727af4dd35f8e57d01099a9418fb52b0f12580bc6",
+	"res://scripts/character_anim.gd": "5dd0ae96e33189543a8095fcbbbb8ffb70b7f434c614a8d4d9f6b7d7af66461c",
+	"res://scripts/charkit_character.gd": "35c91318ff93a48ea70f14678fbc6d1b81dd5eea71509e0ee776608d1e4437bd",
+	"res://scripts/charkit_rifle_hands.gd": "a9f25d2e4679aaac8e2cd37f64413b04e8d25591db2d78a58277ca1aed49a606",
+	"res://tools/soldier_pose.gd": "db9fdc060d1396170ee235c33a99faa78b0c72b33f0cac5fbc7e372c5e0d4c51"
+}

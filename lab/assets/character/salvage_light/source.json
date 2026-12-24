@@ -1,0 +1,14 @@
+{
+	"res://assets/character/salvage/cap_female.scn": "ac0f3b69e4d3d750464f7883e804d505e257f39f83538115291e8559fc82edbf",
+	"res://assets/character/salvage/cap_male.scn": "bb96ed8e703d49a18ba3d726a3e9493cbde946596f425c44fc2809a5f4f9f7be",
+	"res://assets/character/salvage/hood_female.scn": "934497b73d6d75183c4fcca43119e097807bf99ae593eb26b9d004cff3da1b7f",
+	"res://assets/character/salvage/hood_male.scn": "6125a728f17cc9ed3797f7adab1d286fc62470fa65f2e8d17b37b8de70851795",
+	"res://assets/character/salvage/shell_female.scn": "b10d6aa53f6624c45da0c0ee98d6ecc0518865c07c3bef0cd123440348e7c49a",
+	"res://assets/character/salvage/shell_male.scn": "1c823e496430d4dddd41ec5f1386eab166616885d66e6b19a3f74a45454f4fbd",
+	"res://assets/character/salvage_light/cap_female.scn": "2c92c35e8d5d6eddbada6a8ba32b579fc95ac9afcf22f4a6658d7701013172a0",
+	"res://assets/character/salvage_light/cap_male.scn": "bafb9d62f60edaa9d4bfff27d6f7efbe93f960c754e2094208175f5cb81fdb13",
+	"res://assets/character/salvage_light/hood_female.scn": "3e8db7c26a432721897d91d786ce473949e5aff5b1d10a87b1295ba516f6dae6",
+	"res://assets/character/salvage_light/hood_male.scn": "03f1d4e7de47008de2113b304cb99b09908e6003d329655ed5709ac85c6c2c41",
+	"res://assets/character/salvage_light/shell_female.scn": "09298f30f9038271ff8c10fcba8baeae90a2abf919aabf0c3446b9d7f2c23bbd",
+	"res://assets/character/salvage_light/shell_male.scn": "3380c5275c5adb78f1f982f677cfa9822d4673445f4d5413dce31da010c3f16b"
+}

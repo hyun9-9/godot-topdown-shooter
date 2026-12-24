@@ -1,0 +1,31 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/parking_preview.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/parking/courtyard.scn" id="2"]
+
+[sub_resource type="WorldBoundaryShape3D" id="Floor"]
+
+[node name="ParkingPreview" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Courtyard" parent="." instance=ExtResource("2")]
+
+[node name="CasingFloor" type="StaticBody3D" parent="."]
+collision_mask = 0
+
+[node name="Shape" type="CollisionShape3D" parent="CasingFloor"]
+shape = SubResource("Floor")
+
+[node name="Camera" type="Camera3D" parent="."]
+current = true
+fov = 35.0
+
+[node name="Guide" type="CanvasLayer" parent="."]
+
+[node name="Keys" type="Label" parent="Guide"]
+offset_left = 18.0
+offset_top = 14.0
+theme_override_colors/font_color = Color(1, 0.92, 0.69, 1)
+theme_override_colors/font_outline_color = Color(0.06, 0.1, 0.11, 0.9)
+theme_override_constants/outline_size = 6
+text = "1   Overview     2   Gate     3   Shops     4   Lobby     5   East     6   Patrol     7   Crew light     8   Crew original\nWASD   Pan     Wheel   Zoom     Space   Patrol shot     Q / E   Rotate crew     F1   Guide"

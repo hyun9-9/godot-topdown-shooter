@@ -1,8 +1,8 @@
 {
  "name": "basic_boots",
  "body": "male",
- "vertex_count": 998,
- "triangle_count": 1292,
+ "vertex_count": 1032,
+ "triangle_count": 1298,
  "bones": [
   "Hips",
   "Spine",

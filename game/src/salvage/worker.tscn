@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/salvage/worker.gd" id="1"]
+[ext_resource type="Script" path="res://src/salvage/worker_model.gd" id="2"]
+
+[ext_resource type="PackedScene" path="res://assets/character/salvage_light/carton.tscn" id="3"]
+
+[node name="Worker" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Model" type="Node3D" parent="."]
+script = ExtResource("2")
+
+[node name="Load" parent="Model" instance=ExtResource("3")]
+visible = false

@@ -1,8 +1,6 @@
-# 주의: slide 30개는 generate_slide.py로 다시 만들었다 (2026-12-06). 이 스크립트를 다시 돌리면 예전 slide로 덮어써지므로 generate_slide.py도 다시 돌린다
-# 주의: 나무와 자갈의 walk, run, slide와 나무의 land는 사용자가 만든 음원으로 바꿨다 (2026-12-14, prepare_user_sounds.py). 이 스크립트를 다시 돌리면 그것도 덮어써진다
 import numpy as np
 from scipy.signal import butter,sosfilt
-from scipy.io.wavfile import write
+from scipy.io.wavfile import read, write
 from pathlib import Path
 R=44100; root=Path(__file__).parent; rng=np.random.default_rng(42)
 materials={'concrete':(100,1800,0.045,[420,780]),'metal':(130,3300,.19,[620,1170,2310]),'wood':(85,1100,.10,[180,350,710]),'grass':(65,4300,.045,[]),'sand':(75,2400,.035,[]),'gravel':(100,3100,.065,[850,1450])}
@@ -32,7 +30,16 @@ for m in materials:
  preview=np.zeros(R*13)
  for j,a in enumerate(actions):
   for i in range(5):
-   y=synth(m,a); save(root/m/a/f'{i+1:02}.wav',y)
+   y=synth(m,a)
+   # 편집된 발소리와 슬라이드 원본은 그대로 두고 미리보기에만 읽어 쓴다.
+   if (a=='slide' or (m in ('concrete','metal','wood','gravel') and a in ('walk','run')) or (m=='wood' and a=='land')):
+    original=root/m/a/f'{i+1:02}.wav'
+    if not original.exists(): continue
+    rate,data=read(original)
+    assert rate==R and data.ndim==1
+    y=data.astype(float)/32768.0
+   else:
+    save(root/m/a/f'{i+1:02}.wav',y)
    if i<3 and a in ('walk','run'): at=j*R*2+int(i*R*(.62 if a=='walk' else .38)); preview[at:at+len(y)]+=y
    elif i==0 and a not in ('walk','run'): at=j*R*2; preview[at:at+len(y)]+=y
  save(root/'previews'/f'{m}.wav',preview[:R*10])

@@ -66,6 +66,7 @@ func _build(label: String, target: String) -> Error:
 	arrays[Mesh.ARRAY_BONES] = bones
 	arrays[Mesh.ARRAY_WEIGHTS] = weights
 	arrays[Mesh.ARRAY_INDEX] = indices
+	preload("res://tools/bodykit/limb_profile.gd").refine(arrays, label, "body")
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	mesh.set_meta("bones", PackedStringArray(meta.bones))

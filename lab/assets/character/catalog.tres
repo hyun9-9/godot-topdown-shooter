@@ -1,0 +1,334 @@
+[gd_resource type="Resource" format=3]
+
+[resource]
+metadata/items = {
+"basic_boots": {
+"albedo": "albedo.res",
+"default_tint": "#26262a",
+"kind": "clothing",
+"label": "Basic boots",
+"mask": {
+"female": "mask_f.res",
+"male": "mask_m.res"
+},
+"mesh": {
+"female": "basic_boots_f.res",
+"male": "basic_boots_m.res"
+},
+"name": "basic_boots",
+"order": 30.0,
+"roughness": 0.9,
+"set": "basic",
+"slot": "shoes",
+"source": "make_clothing.py",
+"thumbnail": "thumb.res",
+"tint": true
+},
+"basic_gloves": {
+"albedo": "albedo.res",
+"default_tint": "#26262a",
+"kind": "clothing",
+"label": "Basic gloves",
+"mask": {
+"female": "mask_f.res",
+"male": "mask_m.res"
+},
+"mesh": {
+"female": "basic_gloves_f.res",
+"male": "basic_gloves_m.res"
+},
+"name": "basic_gloves",
+"order": 25.0,
+"roughness": 0.9,
+"set": "basic",
+"slot": "gloves",
+"source": "make_clothing.py",
+"thumbnail": "thumb.res",
+"tint": true
+},
+"basic_pants": {
+"albedo": "albedo.res",
+"default_tint": "#5a6249",
+"kind": "clothing",
+"label": "Basic pants",
+"mask": {
+"female": "mask_f.res",
+"male": "mask_m.res"
+},
+"mesh": {
+"female": "basic_pants_f.res",
+"male": "basic_pants_m.res"
+},
+"name": "basic_pants",
+"order": 10.0,
+"roughness": 0.9,
+"set": "basic",
+"slot": "bottom",
+"source": "make_clothing.py",
+"thumbnail": "thumb.res",
+"tint": true
+},
+"basic_shirt": {
+"albedo": "albedo.res",
+"default_tint": "#6a7355",
+"kind": "clothing",
+"label": "Basic shirt",
+"mask": {
+"female": "mask_f.res",
+"male": "mask_m.res"
+},
+"mesh": {
+"female": "basic_shirt_f.res",
+"male": "basic_shirt_m.res"
+},
+"name": "basic_shirt",
+"order": 20.0,
+"roughness": 0.9,
+"set": "basic",
+"slot": "top",
+"source": "make_clothing.py",
+"thumbnail": "thumb.res",
+"tint": true
+},
+"belt": {
+"albedo": "albedo.res",
+"kind": "clothing",
+"label": "Belt",
+"mask": {
+"female": "mask_f.res",
+"male": "mask_m.res"
+},
+"mesh": {
+"female": "belt_f.res",
+"male": "belt_m.res"
+},
+"name": "belt",
+"order": 35.0,
+"roughness": 0.73,
+"set": "trooper",
+"slot": "belt",
+"source": "ZZZ_Base_Outfit.blend",
+"thumbnail": "thumb.res",
+"tint": false
+},
+"boots": {
+"albedo": "albedo.res",
+"kind": "clothing",
+"label": "Boots",
+"mask": {
+"female": "mask_f.res",
+"male": "mask_m.res"
+},
+"mesh": {
+"female": "boots_f.res",
+"male": "boots_m.res"
+},
+"name": "boots",
+"order": 30.0,
+"roughness": 0.73,
+"set": "trooper",
+"slot": "shoes",
+"source": "ZZZ_Base_Outfit.blend",
+"thumbnail": "thumb.res",
+"tint": false
+},
+"cargo_trousers": {
+"albedo": "albedo.res",
+"kind": "clothing",
+"label": "Cargo trousers",
+"mask": {
+"female": "mask_f.res",
+"male": "mask_m.res"
+},
+"mesh": {
+"female": "cargo_trousers_f.res",
+"male": "cargo_trousers_m.res"
+},
+"name": "cargo_trousers",
+"order": 10.0,
+"roughness": 0.81,
+"set": "trooper",
+"slot": "bottom",
+"source": "ZZZ_Base_Outfit.blend",
+"thumbnail": "thumb.res",
+"tint": false
+},
+"carrier_vest": {
+"albedo": "albedo.res",
+"kind": "clothing",
+"label": "Carrier vest",
+"mask": {
+"female": "mask_f.res",
+"male": "mask_m.res"
+},
+"mesh": {
+"female": "carrier_vest_f.res",
+"male": "carrier_vest_m.res"
+},
+"name": "carrier_vest",
+"order": 40.0,
+"roughness": 0.66,
+"set": "trooper",
+"slot": "vest",
+"source": "ZZZ_Base_Outfit.blend",
+"thumbnail": "thumb.res",
+"tint": false
+},
+"gloves": {
+"albedo": "albedo.res",
+"kind": "clothing",
+"label": "Gloves",
+"mask": {
+"female": "mask_f.res",
+"male": "mask_m.res"
+},
+"mesh": {
+"female": "gloves_f.res",
+"male": "gloves_m.res"
+},
+"name": "gloves",
+"order": 25.0,
+"roughness": 0.7,
+"set": "trooper",
+"slot": "gloves",
+"source": "ZZZ_Base_Outfit.blend",
+"thumbnail": "thumb.res",
+"tint": false
+},
+"helmet": {
+"albedo": "albedo.res",
+"kind": "clothing",
+"label": "Helmet",
+"mask": {
+"female": "mask_f.res",
+"male": "mask_m.res"
+},
+"mesh": {
+"female": "helmet_f.res",
+"male": "helmet_m.res"
+},
+"name": "helmet",
+"order": 60.0,
+"roughness": 0.51,
+"set": "trooper",
+"slot": "head",
+"source": "ZZZ_Base_Outfit.blend",
+"thumbnail": "thumb.res",
+"tint": false
+},
+"pack": {
+"albedo": "albedo.res",
+"kind": "clothing",
+"label": "Pack",
+"mask": {
+"female": "mask_f.res",
+"male": "mask_m.res"
+},
+"mesh": {
+"female": "pack_f.res",
+"male": "pack_m.res"
+},
+"name": "pack",
+"order": 45.0,
+"roughness": 0.66,
+"set": "trooper",
+"slot": "back",
+"source": "ZZZ_Base_Outfit.blend",
+"thumbnail": "thumb.res",
+"tint": false
+},
+"pouches": {
+"albedo": "albedo.res",
+"kind": "clothing",
+"label": "Pouches",
+"mask": {
+"female": "mask_f.res",
+"male": "mask_m.res"
+},
+"mesh": {
+"female": "pouches_f.res",
+"male": "pouches_m.res"
+},
+"name": "pouches",
+"order": 45.0,
+"roughness": 0.73,
+"set": "trooper",
+"slot": "pouches",
+"source": "ZZZ_Base_Outfit.blend",
+"thumbnail": "thumb.res",
+"tint": false
+},
+"uniform_jacket": {
+"albedo": "albedo.res",
+"kind": "clothing",
+"label": "Uniform jacket",
+"mask": {
+"female": "mask_f.res",
+"male": "mask_m.res"
+},
+"mesh": {
+"female": "uniform_jacket_f.res",
+"male": "uniform_jacket_m.res"
+},
+"name": "uniform_jacket",
+"order": 20.0,
+"roughness": 0.81,
+"set": "trooper",
+"slot": "top",
+"source": "ZZZ_Base_Outfit.blend",
+"thumbnail": "thumb.res",
+"tint": false
+}
+}
+metadata/slots = [{
+"group": "Head",
+"id": "head",
+"label": "Head",
+"order": 60.0
+}, {
+"group": "Head",
+"id": "face",
+"label": "Face",
+"order": 55.0
+}, {
+"group": "Upper body",
+"id": "top",
+"label": "Top",
+"order": 20.0
+}, {
+"group": "Upper body",
+"id": "vest",
+"label": "Vest",
+"order": 40.0
+}, {
+"group": "Upper body",
+"id": "pouches",
+"label": "Pouches",
+"order": 45.0,
+"requires": "vest"
+}, {
+"group": "Upper body",
+"id": "back",
+"label": "Back",
+"order": 45.0
+}, {
+"group": "Hands and waist",
+"id": "gloves",
+"label": "Gloves",
+"order": 25.0
+}, {
+"group": "Hands and waist",
+"id": "belt",
+"label": "Belt",
+"order": 35.0
+}, {
+"group": "Lower body",
+"id": "bottom",
+"label": "Bottom",
+"order": 10.0
+}, {
+"group": "Lower body",
+"id": "shoes",
+"label": "Shoes",
+"order": 30.0
+}]

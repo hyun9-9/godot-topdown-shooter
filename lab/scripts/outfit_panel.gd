@@ -7,12 +7,14 @@ extends CanvasLayer
 
 const CARD_SIZE := Vector2(108, 128)
 const CARD_COLUMNS := 3
+const BUILD_LABELS := {"slim": "Slim", "normal": "Normal", "muscular": "Muscular", "chubby": "Chubby", "heavy": "Heavy"}
 
 var assembly: Node
 ## 지금 카드가 보이는 부위
 var selected := ""
 var _panel: PanelContainer
 var _slot_buttons := {}       # 슬롯 -> Button
+var _build_buttons := {}
 var _grid: GridContainer
 var _cards := {}              # 파츠 이름("" = None) -> Button
 var _hint: Label
@@ -22,7 +24,6 @@ func _ready() -> void:
 	add_to_group("outfit_panel")
 	layer = 20
 	_panel = PanelContainer.new()
-	_panel.position = Vector2(276, 16)        # 왼쪽 위의 상태 표시(HUD) 오른쪽
 	_panel.visible = false
 	var back := StyleBoxFlat.new()
 	back.bg_color = Color(0.07, 0.08, 0.10, 0.93)
@@ -36,9 +37,18 @@ func _ready() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 8)
 	margin.add_child(column)
+	var builds := HBoxContainer.new()
+	column.add_child(builds)
 	var title := Label.new()
-	title.text = "Outfit  (F2)"
-	column.add_child(title)
+	title.text = "Outfit  (F2)     "
+	title.modulate = Color("ffce72")
+	builds.add_child(title)
+	for id in BUILD_LABELS:
+		var choice := _add_button(builds, BUILD_LABELS[id], assembly.set_build.bind(id))
+		choice.name = id
+		choice.toggle_mode = true
+		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_build_buttons[id] = choice
 
 	var halves := HBoxContainer.new()
 	halves.add_theme_constant_override("separation", 12)
@@ -84,6 +94,8 @@ func _ready() -> void:
 	var sets_label := Label.new()
 	sets_label.text = "Sets:"
 	row.add_child(sets_label)
+	for set_name in ["civilian", "armored"]:
+		_add_button(row, set_name.capitalize(), assembly.wear_set.bind(set_name))
 	for set_name in assembly.available_sets():
 		_add_button(row, str(set_name).capitalize(), assembly.wear_set.bind(set_name))
 	var gap := Control.new()
@@ -94,19 +106,34 @@ func _ready() -> void:
 
 	assembly.outfit_changed.connect(_sync)
 	select_slot(str(assembly.slots()[0]["id"]))
+	get_viewport().size_changed.connect(_fit)
+	_panel.minimum_size_changed.connect(_fit)
+	_fit()
 
 
-func _add_button(parent: Node, text: String, action: Callable) -> void:
+func _fit() -> void:
+	var viewport := get_viewport().get_visible_rect().size
+	var size := _panel.get_combined_minimum_size()
+	if size.x <= 0 or size.y <= 0:
+		return
+	var factor := minf(1.0, minf((viewport.x * 0.46 - 12.0) / size.x, (viewport.y - 24.0) / size.y))
+	_panel.scale = Vector2.ONE * maxf(0.1, factor)
+	_panel.position = Vector2(viewport.x - size.x * _panel.scale.x - 12, 12)
+
+
+func _add_button(parent: Node, text: String, action: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.focus_mode = Control.FOCUS_NONE
 	button.pressed.connect(action)
 	parent.add_child(button)
+	return button
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F2:
 		_panel.visible = not _panel.visible
+		_fit()
 		get_viewport().set_input_as_handled()
 
 
@@ -163,6 +190,8 @@ func slot_text(slot: String) -> String:
 
 
 func _sync() -> void:
+	for id in _build_buttons:
+		_build_buttons[id].set_pressed_no_signal(id == assembly.build)
 	for slot in assembly.slots():
 		var id: String = slot["id"]
 		var button: Button = _slot_buttons[id]

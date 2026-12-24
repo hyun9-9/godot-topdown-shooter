@@ -16,9 +16,17 @@ const DEFAULT_VOLUMES := {&"Master": 1.0, &"BGM": 0.3, &"SFX": 1.0, &"Ambience":
 ## 이벤트 → [변형 개수(최대), 기본 음량(dB), 피치 변화 폭(±), 동시에 겹칠 수 있는 수]
 ## 실제 변형 수는 variation_count()가 파일을 세어 정한다 (01부터 이어서 있는 데까지)
 const EVENTS := {
+	&"door/open": [1, -13.0, 0.026, 2],
+	&"door/close": [1, -11.0, 0.026, 2],
+	&"items/search": [3, -12.0, 0.03, 2],
 	&"combat/shot": [4, -7.0, 0.04, 6],
 	&"combat/empty": [4, -8.0, 0.05, 2],
 	&"combat/casing": [4, -22.0, 0.08, 3],
+	# 주차장용 효과음은 사운드 테스트에서 기존 shot, casing과 따로 비교한다.
+	&"combat/raise": [2, -9.0, 0.025, 2],
+	&"combat/report": [4, -4.0, 0.02, 6],
+	&"combat/pass": [2, -11.0, 0.04, 3],
+	&"combat/brass": [3, -23.0, 0.05, 4],
 	&"weapon/mag_out": [3, -9.0, 0.05, 2],
 	&"weapon/mag_in": [3, -9.0, 0.05, 2],
 	&"weapon/charge": [3, -9.0, 0.05, 2],
@@ -72,6 +80,7 @@ var last_pitch := 1.0
 var current_bgm := ""
 var current_ambience := ""
 
+var _random := RandomNumberGenerator.new()
 var _cache := {}
 ## 이벤트 → 실제 변형 수 (variation_count가 한 번 세어 둔 값)
 var _variation_counts := {}
@@ -191,13 +200,13 @@ func pick(event: StringName, volume_db := 0.0, variation := 0) -> Dictionary:
 	var number := variation
 	if number <= 0:
 		# 바로 앞에 낸 변형은 피한다
-		number = randi_range(1, total)
+		number = _random.randi_range(1, total)
 		if total > 1 and number == int(last_variation.get(event, 0)):
 			number = number % total + 1
 	var stream := _stream(variation_path(event, number))
 	if stream == null:
 		return {}
-	var pitch := 1.0 + (randf_range(-float(spec[2]), float(spec[2])) if pitch_variation else 0.0)
+	var pitch := 1.0 + (_random.randf_range(-float(spec[2]), float(spec[2])) if pitch_variation else 0.0)
 	last_pitch = pitch
 	last_variation[event] = number
 	counts[event] = int(counts.get(event, 0)) + 1
@@ -249,7 +258,7 @@ func play_file(path: String, at: Variant = null, volume_db := 0.0, pitch_range :
 	var stream := _stream(path)
 	if stream == null:
 		return false
-	var pitch := 1.0 + (randf_range(-pitch_range, pitch_range) if pitch_variation else 0.0)
+	var pitch := 1.0 + (_random.randf_range(-pitch_range, pitch_range) if pitch_variation else 0.0)
 	_emit(stream, StringName(path), at, volume_db, pitch)
 	counts[path] = int(counts.get(path, 0)) + 1
 	last_played = "%s   pitch %.2f   %.0f dB" % [path.get_file(), pitch, volume_db]

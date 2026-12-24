@@ -1,0 +1,384 @@
+[gd_scene format=3]
+
+[ext_resource type="Shader" path="res://src/world/paving.gdshader" id="1"]
+[ext_resource type="Shader" path="res://src/world/safety.gdshader" id="2"]
+[ext_resource type="Shader" path="res://src/world/hedge.gdshader" id="3"]
+
+[sub_resource type="Environment" id="day"]
+background_mode = 1
+background_color = Color(0.62, 0.76, 0.88, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.76, 0.84, 0.95, 1)
+ambient_light_energy = 0.35
+
+[sub_resource type="ShaderMaterial" id="caution"]
+shader = ExtResource("2")
+
+[sub_resource type="ShaderMaterial" id="clearance"]
+shader = ExtResource("2")
+shader_parameter/overhead = true
+shader_parameter/base = Color(0.17, 0.34, 0.39, 1)
+
+[sub_resource type="ShaderMaterial" id="paving"]
+render_priority = 0
+shader = ExtResource("1")
+
+[sub_resource type="StandardMaterial3D" id="grass"]
+albedo_color = Color(0.36, 0.45, 0.27, 1)
+roughness = 1.0
+
+[sub_resource type="StandardMaterial3D" id="paint"]
+albedo_color = Color(0.86, 0.86, 0.82, 1)
+roughness = 0.9
+
+[sub_resource type="StandardMaterial3D" id="concrete"]
+albedo_color = Color(0.66, 0.65, 0.62, 1)
+roughness = 0.95
+
+[sub_resource type="StandardMaterial3D" id="brick"]
+albedo_color = Color(0.50, 0.32, 0.26, 1)
+roughness = 0.95
+
+[sub_resource type="ShaderMaterial" id="hedge"]
+shader = ExtResource("3")
+
+[sub_resource type="StandardMaterial3D" id="crate"]
+albedo_color = Color(0.6, 0.46, 0.3, 1)
+roughness = 0.9
+
+[sub_resource type="StandardMaterial3D" id="steel"]
+albedo_color = Color(0.17, 0.34, 0.39, 1)
+roughness = 0.6
+
+[sub_resource type="BoxShape3D" id="ground_shape"]
+size = Vector3(80, 1, 80)
+
+[sub_resource type="PlaneMesh" id="grass_mesh"]
+material = SubResource("grass")
+size = Vector2(80, 80)
+
+[sub_resource type="PlaneMesh" id="paving_mesh"]
+material = SubResource("paving")
+size = Vector2(30, 30)
+
+[sub_resource type="PlaneMesh" id="line_mesh"]
+material = SubResource("paint")
+size = Vector2(0.12, 4.5)
+
+[sub_resource type="BoxShape3D" id="edge_x_shape"]
+size = Vector3(30.6, 0.7, 0.3)
+
+[sub_resource type="BoxMesh" id="edge_x_mesh"]
+material = SubResource("concrete")
+size = Vector3(30.6, 0.7, 0.3)
+
+[sub_resource type="BoxShape3D" id="edge_z_shape"]
+size = Vector3(0.3, 0.7, 30)
+
+[sub_resource type="BoxMesh" id="edge_z_mesh"]
+material = SubResource("concrete")
+size = Vector3(0.3, 0.7, 30)
+
+[sub_resource type="BoxShape3D" id="barrier_shape"]
+size = Vector3(2, 0.8, 0.4)
+
+[sub_resource type="BoxMesh" id="barrier_mesh"]
+material = SubResource("caution")
+size = Vector3(2, 0.8, 0.4)
+
+[sub_resource type="BoxShape3D" id="planter_shape"]
+size = Vector3(3, 0.9, 1)
+
+[sub_resource type="BoxMesh" id="planter_mesh"]
+material = SubResource("brick")
+size = Vector3(3, 0.45, 1)
+
+[sub_resource type="BoxMesh" id="hedge_mesh"]
+material = SubResource("hedge")
+size = Vector3(2.8, 0.45, 0.8)
+subdivide_width = 29
+subdivide_height = 5
+subdivide_depth = 9
+
+[sub_resource type="BoxShape3D" id="crate_shape"]
+size = Vector3(0.8, 0.8, 0.8)
+
+[sub_resource type="BoxMesh" id="crate_mesh"]
+material = SubResource("crate")
+size = Vector3(0.8, 0.8, 0.8)
+
+[sub_resource type="BoxShape3D" id="low_wall_shape"]
+size = Vector3(4, 0.9, 0.25)
+
+[sub_resource type="BoxMesh" id="low_wall_mesh"]
+material = SubResource("brick")
+size = Vector3(4, 0.9, 0.25)
+
+[sub_resource type="BoxShape3D" id="roof_shape"]
+size = Vector3(3, 0.1, 2.2)
+
+[sub_resource type="BoxShape3D" id="post_shape"]
+size = Vector3(0.1, 1.35, 0.1)
+
+[sub_resource type="BoxMesh" id="post_mesh"]
+material = SubResource("steel")
+size = Vector3(0.1, 1.35, 0.1)
+
+[sub_resource type="BoxMesh" id="beam_mesh"]
+material = SubResource("clearance")
+size = Vector3(3, 0.1, 0.1)
+
+[sub_resource type="BoxMesh" id="slat_mesh"]
+material = SubResource("steel")
+size = Vector3(0.06, 0.06, 2.1)
+
+[node name="TrainingYard" type="Node3D"]
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("day")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-41, -10, 0)
+light_color = Color(1, 0.94, 0.84, 1)
+light_energy = 0.825
+shadow_enabled = true
+directional_shadow_max_distance = 45.0
+
+[node name="Ground" type="StaticBody3D" parent="."]
+
+[node name="Shape" type="CollisionShape3D" parent="Ground"]
+position = Vector3(0, -0.5, 0)
+shape = SubResource("ground_shape")
+
+[node name="Grass" type="MeshInstance3D" parent="Ground"]
+position = Vector3(0, -0.03, 0)
+mesh = SubResource("grass_mesh")
+
+[node name="Paving" type="MeshInstance3D" parent="Ground"]
+mesh = SubResource("paving_mesh")
+
+[node name="ParkingLines" type="Node3D" parent="Ground"]
+position = Vector3(0, 0.01, 12.4)
+
+[node name="Line1" type="MeshInstance3D" parent="Ground/ParkingLines"]
+position = Vector3(-12, 0, 0)
+mesh = SubResource("line_mesh")
+
+[node name="Line2" type="MeshInstance3D" parent="Ground/ParkingLines"]
+position = Vector3(-9.5, 0, 0)
+mesh = SubResource("line_mesh")
+
+[node name="Line3" type="MeshInstance3D" parent="Ground/ParkingLines"]
+position = Vector3(-7, 0, 0)
+mesh = SubResource("line_mesh")
+
+[node name="Line4" type="MeshInstance3D" parent="Ground/ParkingLines"]
+position = Vector3(-4.5, 0, 0)
+mesh = SubResource("line_mesh")
+
+[node name="Line5" type="MeshInstance3D" parent="Ground/ParkingLines"]
+position = Vector3(-2, 0, 0)
+mesh = SubResource("line_mesh")
+
+[node name="Boundary" type="Node3D" parent="."]
+
+[node name="North" type="StaticBody3D" parent="Boundary"]
+position = Vector3(0, 0.35, -15.15)
+
+[node name="Shape" type="CollisionShape3D" parent="Boundary/North"]
+shape = SubResource("edge_x_shape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Boundary/North"]
+mesh = SubResource("edge_x_mesh")
+
+[node name="South" type="StaticBody3D" parent="Boundary"]
+position = Vector3(0, 0.35, 15.15)
+
+[node name="Shape" type="CollisionShape3D" parent="Boundary/South"]
+shape = SubResource("edge_x_shape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Boundary/South"]
+mesh = SubResource("edge_x_mesh")
+
+[node name="West" type="StaticBody3D" parent="Boundary"]
+position = Vector3(-15.15, 0.35, 0)
+
+[node name="Shape" type="CollisionShape3D" parent="Boundary/West"]
+shape = SubResource("edge_z_shape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Boundary/West"]
+mesh = SubResource("edge_z_mesh")
+
+[node name="East" type="StaticBody3D" parent="Boundary"]
+position = Vector3(15.15, 0.35, 0)
+
+[node name="Shape" type="CollisionShape3D" parent="Boundary/East"]
+shape = SubResource("edge_z_shape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Boundary/East"]
+mesh = SubResource("edge_z_mesh")
+
+[node name="Obstacles" type="Node3D" parent="."]
+
+[node name="BarrierA" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(-4.5, 0.4, 1.5)
+
+[node name="Shape" type="CollisionShape3D" parent="Obstacles/BarrierA"]
+shape = SubResource("barrier_shape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Obstacles/BarrierA"]
+mesh = SubResource("barrier_mesh")
+
+[node name="BarrierB" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(-6.8, 0.4, -1.6)
+rotation_degrees = Vector3(0, 90, 0)
+
+[node name="Shape" type="CollisionShape3D" parent="Obstacles/BarrierB"]
+shape = SubResource("barrier_shape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Obstacles/BarrierB"]
+mesh = SubResource("barrier_mesh")
+
+[node name="PlanterA" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(-3.6, 0, -5.6)
+
+[node name="Shape" type="CollisionShape3D" parent="Obstacles/PlanterA"]
+position = Vector3(0, 0.45, 0)
+shape = SubResource("planter_shape")
+
+[node name="Box" type="MeshInstance3D" parent="Obstacles/PlanterA"]
+position = Vector3(0, 0.225, 0)
+mesh = SubResource("planter_mesh")
+
+[node name="Hedge" type="MeshInstance3D" parent="Obstacles/PlanterA"]
+position = Vector3(0, 0.635, 0)
+mesh = SubResource("hedge_mesh")
+
+[node name="PlanterB" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(7, 0, 3.6)
+rotation_degrees = Vector3(0, 90, 0)
+
+[node name="Shape" type="CollisionShape3D" parent="Obstacles/PlanterB"]
+position = Vector3(0, 0.45, 0)
+shape = SubResource("planter_shape")
+
+[node name="Box" type="MeshInstance3D" parent="Obstacles/PlanterB"]
+position = Vector3(0, 0.225, 0)
+mesh = SubResource("planter_mesh")
+
+[node name="Hedge" type="MeshInstance3D" parent="Obstacles/PlanterB"]
+position = Vector3(0, 0.635, 0)
+mesh = SubResource("hedge_mesh")
+
+[node name="CrateA" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(3, 0.4, 2.6)
+
+[node name="Shape" type="CollisionShape3D" parent="Obstacles/CrateA"]
+shape = SubResource("crate_shape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Obstacles/CrateA"]
+mesh = SubResource("crate_mesh")
+
+[node name="CrateB" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(3.9, 0.4, 3.2)
+rotation_degrees = Vector3(0, 24, 0)
+
+[node name="Shape" type="CollisionShape3D" parent="Obstacles/CrateB"]
+shape = SubResource("crate_shape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Obstacles/CrateB"]
+mesh = SubResource("crate_mesh")
+
+[node name="LowWall" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(1.5, 0.45, 7.6)
+
+[node name="Shape" type="CollisionShape3D" parent="Obstacles/LowWall"]
+shape = SubResource("low_wall_shape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Obstacles/LowWall"]
+mesh = SubResource("low_wall_mesh")
+
+[node name="LowPassage" type="StaticBody3D" parent="Obstacles"]
+editor_description = "서서는 못 지나가는 철제 틀. 밑면이 1.35m라서 웅크려야(1.2m) 통과한다. 네 방향이 모두 트여 있다."
+position = Vector3(3.6, 0, -4.6)
+
+[node name="Roof" type="CollisionShape3D" parent="Obstacles/LowPassage"]
+position = Vector3(0, 1.4, 0)
+shape = SubResource("roof_shape")
+
+[node name="PostShape1" type="CollisionShape3D" parent="Obstacles/LowPassage"]
+position = Vector3(-1.45, 0.675, -1.05)
+shape = SubResource("post_shape")
+
+[node name="PostShape2" type="CollisionShape3D" parent="Obstacles/LowPassage"]
+position = Vector3(1.45, 0.675, -1.05)
+shape = SubResource("post_shape")
+
+[node name="PostShape3" type="CollisionShape3D" parent="Obstacles/LowPassage"]
+position = Vector3(-1.45, 0.675, 1.05)
+shape = SubResource("post_shape")
+
+[node name="PostShape4" type="CollisionShape3D" parent="Obstacles/LowPassage"]
+position = Vector3(1.45, 0.675, 1.05)
+shape = SubResource("post_shape")
+
+[node name="Post1" type="MeshInstance3D" parent="Obstacles/LowPassage"]
+position = Vector3(-1.45, 0.675, -1.05)
+mesh = SubResource("post_mesh")
+
+[node name="Post2" type="MeshInstance3D" parent="Obstacles/LowPassage"]
+position = Vector3(1.45, 0.675, -1.05)
+mesh = SubResource("post_mesh")
+
+[node name="Post3" type="MeshInstance3D" parent="Obstacles/LowPassage"]
+position = Vector3(-1.45, 0.675, 1.05)
+mesh = SubResource("post_mesh")
+
+[node name="Post4" type="MeshInstance3D" parent="Obstacles/LowPassage"]
+position = Vector3(1.45, 0.675, 1.05)
+mesh = SubResource("post_mesh")
+
+[node name="Beam1" type="MeshInstance3D" parent="Obstacles/LowPassage"]
+position = Vector3(0, 1.4, -1.05)
+mesh = SubResource("beam_mesh")
+
+[node name="Beam2" type="MeshInstance3D" parent="Obstacles/LowPassage"]
+position = Vector3(0, 1.4, 1.05)
+mesh = SubResource("beam_mesh")
+
+[node name="Slat1" type="MeshInstance3D" parent="Obstacles/LowPassage"]
+position = Vector3(-1.45, 1.4, 0)
+mesh = SubResource("slat_mesh")
+
+[node name="Slat2" type="MeshInstance3D" parent="Obstacles/LowPassage"]
+position = Vector3(-0.97, 1.4, 0)
+mesh = SubResource("slat_mesh")
+
+[node name="Slat3" type="MeshInstance3D" parent="Obstacles/LowPassage"]
+position = Vector3(-0.48, 1.4, 0)
+mesh = SubResource("slat_mesh")
+
+[node name="Slat4" type="MeshInstance3D" parent="Obstacles/LowPassage"]
+position = Vector3(0, 1.4, 0)
+mesh = SubResource("slat_mesh")
+
+[node name="Slat5" type="MeshInstance3D" parent="Obstacles/LowPassage"]
+position = Vector3(0.48, 1.4, 0)
+mesh = SubResource("slat_mesh")
+
+[node name="Slat6" type="MeshInstance3D" parent="Obstacles/LowPassage"]
+position = Vector3(0.97, 1.4, 0)
+mesh = SubResource("slat_mesh")
+
+[node name="Slat7" type="MeshInstance3D" parent="Obstacles/LowPassage"]
+position = Vector3(1.45, 1.4, 0)
+mesh = SubResource("slat_mesh")
+
+[node name="Clearance" type="Label3D" parent="Obstacles/LowPassage"]
+position = Vector3(0, 0.016, 1.58)
+rotation_degrees = Vector3(-90, 0, 0)
+pixel_size = 0.006
+modulate = Color(0.97, 0.96, 0.83, 0.78)
+text = "1.35 m"
+font_size = 60
+outline_size = 0
