@@ -48,7 +48,11 @@ func _run() -> void:
 	for track in mixer.AMBIENCE_TRACKS:
 		files += 1
 		missing += 0 if ResourceLoader.exists(mixer.PACK + "ambience/%s.wav" % track) else 1
-	_check("sound pack files", files == 226 and missing == 0, "%d files, %d missing" % [files, missing])
+	_check("sound pack files", files == 256 and missing == 0, "%d files, %d missing" % [files, missing])
+	_check("weather and field", mixer.variation_count(&"weather/thunder") == 2 and mixer.variation_count(&"field/latch") == 2 and mixer.variation_count(&"field/tools") == 2,"thunder, latches, tools")
+	_check("melee and blast", mixer.variation_count(&"melee/punch") == 4 and mixer.variation_count(&"melee/stomp") == 4
+			and mixer.variation_count(&"melee/knife")==3 and mixer.variation_count(&"melee/pipe")==3
+			and mixer.variation_count(&"melee/swing") == 3 and mixer.variation_count(&"combat/blast") == 1, "4 punches, 4 boots, 3 knives, 3 pipes, 3 swings, 1 blast")
 	_check("building sounds", mixer.variation_count(&"door/open") == 1 and mixer.variation_count(&"door/close") == 1
 			and mixer.variation_count(&"items/search") == 3, "two door cues and three searches")
 	_check("parking sounds", mixer.variation_count(&"combat/raise") == 2 and mixer.variation_count(&"combat/report") == 4

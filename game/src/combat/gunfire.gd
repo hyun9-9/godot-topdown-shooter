@@ -16,6 +16,7 @@ const ImpactMarks := preload("res://src/combat/impact_marks.gd")
 const Character := preload("res://src/character/character.gd")
 const Patrol := preload("res://src/patrol/patrol.gd")
 
+var shove_team: Patrol
 var shove := preload("res://src/combat/shove.gd").new()
 var bullets: Bullets
 var patrol: Patrol
@@ -31,7 +32,9 @@ var _incoming := {}
 func _physics_process(delta: float) -> void:
 	_place_listener()
 	if is_instance_valid(_actor):
-		shove.tick(delta,_actor as Character,patrol)
+		shove.tick(delta,_actor as Character,shove_team if is_instance_valid(shove_team) else patrol)
+		if not shove.busy():
+			shove_team = null
 
 
 ## 이 인물의 귀로 듣는다. null이면 다시 카메라 자리에서 듣는다

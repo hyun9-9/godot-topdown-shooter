@@ -100,5 +100,13 @@ func run() -> void:
 	verify(bus.counts.get(&"surface/concrete/land", 0) == 0, "body has yet to hit the ground")
 	await wait_ticks(48)
 	verify(bus.counts.get(&"surface/concrete/land", 0) == 1, "single contact after a fall")
+	# 날숨을 재생하는 도중 바로 종료해도 믹서가 음원을 놓을 시간이 있어야 한다.
+	scene.restart()
+	await wait_ticks(3)
+	var listener := scene.get_node("LocalPlayer")
+	verify(bus.get_index() < listener.get_index(), "audio manager exits after the breathing player")
+	listener.breathing.tick(1.0, 0.35, "male", true)
+	listener.breathing.tick(1.0, 0.43, "male", true)
+	verify(listener.breathing._exhale_player.playing, "exhale active on exit")
 	print("district_audio_test ", bus.counts, " ", "PASS" if failed == 0 else "FAIL")
 	quit(0 if failed == 0 else 1)

@@ -230,6 +230,11 @@ func _body_parts_and_recovery() -> void:
 		lost[part[0]] = _player.health.maximum - _player.health.current
 	_check(lost.leg > 0.0 and lost.leg < lost.chest and lost.chest < lost.head, "leg < chest < head, got %s" % [lost])
 	_check(lost.head < 50.0, "one shot never kills, got %s" % [lost])
+	# 첫 주차장에서도 피가 멎은 뒤에만 기존 자동 회복 시간을 잰다.
+	_check(_player.bleeding, "parking hit needs treatment")
+	current_scene.building.district.life.bandage = 1
+	_key(KEY_3)
+	_check(not _player.bleeding, "field dressing stops bleeding")
 	var hurt := _player.health.current
 	await _ticks(int(_player.health.recovery_delay * 60.0) - 30)
 	_check(is_equal_approx(_player.health.current, hurt), "does not heal at once")
@@ -238,9 +243,10 @@ func _body_parts_and_recovery() -> void:
 
 
 func _the_body_flinches_away() -> void:
-	# 네 방향에서 맞을 때마다 머리가 총알이 나아가는 쪽으로 밀렸다가 돌아온다. 움직임은 느려지지 않는다
+	# 네 방향의 짧은 반동을 같은 부상 자세에서 비교한다. 통증으로 구부린 상체는 반동보다 오래 남는다.
 	await _put(OPEN)
-	await _ticks(20)
+	_player.pain = 1.0
+	await _ticks(40)
 	for way: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]:
 		_player.health.reset()
 		var still := _head()

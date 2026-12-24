@@ -184,6 +184,18 @@ var _strike_rest := 0.0
 const UNSTEADY := 0.82
 var stumble := 0.0
 var _push := Vector3.ZERO
+## 맞고 움찔하는 시간과, 다시 멈칫하기까지의 간격 (초). 연달아 맞아도 공격이 계속 미뤄지지 않는다
+const FLINCH_TIME := 0.2
+const STAGGER_REST := 1.2
+## 쓰러지거나 일어나는 시간 (초)과, 누운 몸이 바닥에 묻히지 않게 띄울 높이 (m)
+const FALL_TIME := 0.4
+const LYING_LIFT := 0.16
+var trauma := preload("res://src/combat/trauma.gd").new()
+var _downed := false
+## 넘어진 정도 (0~1)
+var _fall := 0.0
+var _flinch := 0.0
+var _stagger := 0.0
 ## 순찰 중 비켜 가고 있는 사람과 그 사람을 지나는 쪽 (진행 방향의 오른쪽 1, 왼쪽 -1). 다 지날 때까지 바꾸지 않는다
 var _passing: Node3D
 var _pass_side := 1.0
@@ -234,6 +246,13 @@ func reset() -> void:
 	_windup = 0.0
 	_strike_rest = 0.0
 	stumble = 0.0
+	trauma.reset()
+	$SearchLight.show()
+	fan.set_shown(debug_aim)
+	_downed = false
+	_fall = 0.0
+	_flinch = 0.0
+	_stagger = 0.0
 	_passing = null
 	_pass_side = 1.0
 	_last_positions.clear()
@@ -254,7 +273,7 @@ func reset() -> void:
 		rotation.y = deg_to_rad(route[0].looks[0])
 	_model.hide()
 	_model.position = Vector3.ZERO
-	_model.rotation.x = 0
+	_model.rotation = Vector3.ZERO
 	_model.reset_weapon()
 	_model.set_motion(0.0, false)
 	_aim_line.hide()
@@ -263,6 +282,8 @@ func reset() -> void:
 
 ## 밀린 동안 총과 근접 공격은 중단한다. 이동할 자리마다 벽과 사람을 확인한다.
 func shoved(direction: Vector3) -> void:
+	if trauma.down():
+		return
 	stumble = UNSTEADY
 	_push = (direction * Vector3(1,0,1)).normalized()
 	_windup = 0.0
@@ -293,13 +314,85 @@ func _recoil(delta: float) -> void:
 	_model.rotation.x = -0.23*sin(PI*stumble/UNSTEADY)
 
 
+## 맨손 폭행을 직접 당했거나(direct) 눈으로 확인했다. 검문을 끝내고 바로 쫓는다
+func assaulted(who: Character, direct: bool, power := 0.0, lethal := false) -> void:
+	var awake := not trauma.down()
+	if direct:
+		trauma.hit(true, power, lethal)
+	if not awake:
+		return
+	if checkpoint != null:
+		checkpoint.provoke(who)
+	if trauma.down():
+		_collapse()
+		return
+	if direct:
+		_flinch = FLINCH_TIME
+		if _stagger <= 0.0:
+			_stagger = STAGGER_REST
+	if stair_walking or who != target or not _is_threat():
+		return
+	last_seen = who.global_position
+	_room_check = Vector3.INF
+	_unseen = 0.0
+	gauge = 1.0
+	if state != State.ALERT:
+		state = State.ALERT
+		_warning = REWARNING_TIME
+		spotted.emit()
+		if not _warned:
+			warned.emit(eye())
+		_warned = true
+
+
+func _collapse() -> void:
+	_downed = true
+	$SearchLight.hide()
+	fan.set_shown(false)
+	stand_down()
+	speed = 0.0
+	_flinch = 0.0
+	_stagger = 0.0
+	_passing = null
+
+
+## 깨어나면 누가 어디 있는지 모르는 채 제자리에서 둘러본다
+func _wake() -> void:
+	_downed = false
+	$SearchLight.show()
+	fan.set_shown(debug_aim)
+	if stair_walking:
+		return
+	state = State.SEARCH
+	_search = SEARCH_TIME
+	_searching = true
+	_search_yaw = rotation.y
+	last_seen = global_position - global_basis.z
+
+
 func _physics_process(delta: float) -> void:
+	trauma.tick(delta)
+	if _downed and not trauma.down():
+		_wake()
+	elif trauma.down() and not _downed:
+		# 저장에서 되살린 기절과 죽음은 이미 누운 채로 시작한다
+		_collapse()
+		_fall = 1.0
+	_flinch = maxf(_flinch - delta, 0.0)
+	_stagger = maxf(_stagger - delta, 0.0)
+	_fall = move_toward(_fall, 1.0 if _downed else 0.0, delta / FALL_TIME)
+	if _downed or _fall > 0.0:
+		_hold_still()
+		return
 	if stair_walking:
 		return
 	_track_people(delta)
 	_watch(delta)
 	if stumble > 0.0:
 		_recoil(delta)
+		return
+	if _stagger > STAGGER_REST - FLINCH_TIME:
+		_hold_still()
 		return
 	_hear()
 	_decide(delta)
@@ -340,6 +433,13 @@ func _physics_process(delta: float) -> void:
 	_place_model()
 
 
+func _hold_still() -> void:
+	speed = 0.0
+	_model.set_motion(0.0, not _downed)
+	_model.visible = _target_sees_me()
+	_place_model()
+
+
 func eye() -> Vector3:
 	return global_position + Vector3.UP * Sight.EYE_HEIGHT
 
@@ -373,7 +473,7 @@ func _watch(delta: float) -> void:
 
 ## 발소리를 받아 둔다. 들었는지는 이번 틱의 시야를 살핀 뒤 _hear에서 정한다
 func hear_step(origin: Vector3, radius: float) -> void:
-	if stair_walking:
+	if stair_walking or trauma.down():
 		return
 	if not is_physics_processing() or not is_inside_tree() or absf(origin.y - global_position.y) > 1.85:
 		return
@@ -479,7 +579,8 @@ func _calm_down() -> void:
 
 ## 쫓거나 의심하던 일을 그만두고, 걷던 자리에서 이어서 경로로 돌아간다
 func stand_down() -> void:
-	_model.rotation.x = 0
+	if _fall <= 0.0:
+		_model.rotation.x = 0
 	if state not in [State.PATROL, State.RETURN]:
 		_calm_down()
 	gauge = 0.0
@@ -904,7 +1005,7 @@ func doorway_changed() -> void:
 
 ## 복도에서 열린 문을 확인했다. 안에 누가 있는지 모르는 상태로 문턱까지만 진입한다.
 func check_room(inside: Vector3) -> void:
-	if state != State.PATROL or exposure > 0.0:
+	if trauma.down() or state != State.PATROL or exposure > 0.0:
 		return
 	_room_check = inside
 	state = State.SEARCH
@@ -1071,7 +1172,8 @@ func _lane_is_empty(muzzle: Vector3, part: Vector3) -> bool:
 	var way := ((part - muzzle) * Vector3(1, 0, 1)).normalized()
 	var reach := ((part - muzzle) * Vector3(1, 0, 1)).length()
 	for other: Node3D in comrades + bystanders:
-		if other == self:
+		# 바닥에 누운 동료·주민은 사선을 막지 않는다.
+		if other == self or ("trauma" in other and other.trauma.down()):
 			continue
 		var offset := (other.global_position - muzzle) * Vector3(1, 0, 1)
 		var along := offset.dot(way)
@@ -1127,7 +1229,12 @@ func _place_model() -> void:
 		lunge = 0.12 * sin(PI * (1.0 - _windup / STRIKE_WINDUP))
 	elif _strike_rest > STRIKE_REST - 0.2:
 		lunge = -0.3 * sin(PI * (STRIKE_REST - _strike_rest) / 0.2)
-	_model.position = Vector3(0.0, 0.018 * smoothstep(12.32, 12.81, -global_position.x), lunge)
+	var tilt := _fall * _fall * PI * 0.5
+	_model.position = Vector3(0.0, 0.018 * smoothstep(12.32, 12.81, -global_position.x) + LYING_LIFT * sin(tilt), lunge)
+	if tilt > 0.0:
+		_model.basis = Basis(Vector3.UP.cross(trauma.fall_direction), tilt)
+	else:
+		_model.rotation = Vector3(0.16 * sin(PI * _flinch / FLINCH_TIME), 0, 0)
 
 
 ## 조종 중인 인물에게 이 순찰병이 보이는지
@@ -1140,6 +1247,10 @@ func _target_sees_me() -> bool:
 		return false
 	var from := target.global_position + Vector3.UP * target.height * 0.93
 	var space := get_world_3d().direct_space_state
+	if _downed:
+		# 발을 축으로 뒤로 누웠으므로 발치와 가슴께를 본다
+		var low := global_position + Vector3.UP * 0.3
+		return Sight.is_clear(space, from, low) or Sight.is_clear(space, from, low + global_basis.z * 1.3)
 	return Sight.is_clear(space, from, eye()) or Sight.is_clear(space, from, global_position + Vector3.UP * 1.1)
 
 
@@ -1162,6 +1273,8 @@ func restore_route(index: int, back: Vector3) -> void:
 
 ## 다른 층에서 보낸 시간만큼 복도 순찰선을 따라 선행 배치한다. 대상의 위치는 사용하지 않는다.
 func join_patrol(seconds: float) -> void:
+	if trauma.down():
+		return
 	for step in route.size():
 		var goal := _point(_next)
 		var duration := position.distance_to(goal) / WALK_SPEED
@@ -1200,6 +1313,8 @@ func begin_stairs() -> void:
 
 ## 계단을 걷는 한 틱. to는 이번 틱에 설 자리이고, 지금 자리와 같으면 서 있는다. 겨누거나 쏘지 않는다
 func walk_stairs(to: Vector3, delta: float) -> void:
+	if trauma.down():
+		return
 	var step := to - position
 	var pace := step.length() / delta if delta > 0 else 0.0
 	if pace > MOVING_SPEED:

@@ -8,6 +8,8 @@ const FLOOR_SECONDS := 15.0
 const WARNING_SECONDS := 25.0
 ## 가족이 한 층을 내려가는 시간. 5층에서 1층까지 24초라 경보가 끝나기 전에 도착한다.
 const STAIR_SECONDS := 6.0
+## 지혈하지 않은 상처로 1초마다 잃는 체력. 세계 시계가 멈춘 첫 진입 전에도 같은 값을 쓴다.
+const BLEED_LOSS := 0.55
 ## 실내 상가의 층 번호. 유품의 층은 0이 바깥, 1~5가 각 층, 6이 옥상이다.
 const ARCADE := 7
 const SUPPLIES := ["food", "water", "bandage"]
@@ -55,6 +57,55 @@ const SHAPES := {
 	"party": {"active": false, "leader": 0, "members": 0, "stock": 0},
 	"relations": {"방위대": "", "구청": ""},
 }
+const Inventory := preload("res://src/neighborhood/inventory.gd")
+const Factions := preload("res://src/neighborhood/factions.gd")
+const Roster := preload("res://src/net/roster.gd")
+var roster := Roster.new()
+const Campaign := preload("res://src/neighborhood/campaign.gd")
+var campaign := Campaign.new()
+var contested := false
+
+func act(owner:int, command:String, zone:int, stock:Dictionary) -> String:
+	var result := campaign.command(owner,command,zone,stock)
+	if campaign.players[owner-1].org >= 0:
+		contested = true
+	return result
+
+var gates := [false,false,false,false,false,false,false,false]
+var restock := {}
+var kit := Inventory.new()
+var factions := Factions.new()
+## 이미 찾은 장소마다 남은 장비만 보관한다. 빈 사전도 다시 채우지 않는다.
+var caches := {}
+## 방에서 나간 인물의 물품은 시작 지점의 공용 공구함으로 보낸다.
+var depot := {}
+const MAX_BUNDLES := 96
+var bundles := {}
+var harvest := [0.0, 0.0, 0.0]
+var relay := false
+
+
+func deposit(gear: Inventory, supplies: Dictionary) -> void:
+	var items: Dictionary = gear.bag.duplicate()
+	for gun: String in gear.loaded:
+		var ammo: String = Inventory.GUNS[gun].ammo
+		items[ammo] = items.get(ammo, 0) + gear.loaded[gun]
+	for key in ["food","water","bandage","parts"]:
+		items[key] = supplies.get(key, 0)
+	for key in items:
+		if items[key] > 0:
+			depot[key] = depot.get(key, 0) + items[key]
+
+
+func collect_depot(gear: Inventory, supplies: Dictionary) -> String:
+	var count := 0
+	for key in ["food","water","bandage","parts"]:
+		count += int(depot.get(key,0))
+		supplies[key] += depot.get(key,0)
+		depot.erase(key)
+	var text := gear.recover({"bag":depot}) if not depot.is_empty() else ""
+	return "공동 물자 %d  " % count + text if count else text
+
 var arrivals := preload("res://src/neighborhood/arrivals.gd").new()
 var roll := RandomNumberGenerator.new()
 var people: Array[Dictionary] = []
@@ -106,12 +157,15 @@ func die(level: int, at: Vector3) -> void:
 	if life.dead:
 		return
 	life.dead = true
-	var remains := {"level": level, "pos": at, "id": life.id}
+	factions.succession(self)
+	campaign.death(1)
+	var remains := {"kit": kit.snapshot(), "level": level, "pos": at, "id": life.id}
 	# 부품은 직접 쓰는 물건이 아니라 SUPPLIES에 없지만, 유품에는 함께 남긴다.
 	for item: String in SUPPLIES + ["parts"]:
 		remains[item] = life[item]
 		life[item] = 0
 	bodies.append(remains)
+	kit = Inventory.new()
 	if life.member:
 		party.members -= 1
 	if party.leader == life.id:
@@ -124,6 +178,7 @@ func search(level: int) -> String:
 	if rooms[level].taken:
 		return "이미 비어 있다."
 	rooms[level].taken = true
+	kit.loot("flat", roll.seed + level)
 	life.water += 1
 	life.food += 1
 	life.bandage += 1
@@ -136,11 +191,12 @@ func salvage(index: int) -> String:
 		return "쓸 만한 부품이 없다."
 	parts_due[index] = clock + 300.0
 	life.parts += 1
+	kit.loot("store", hash([roll.seed, index, clock]))
 	return "수리 부품  %d" % life.parts
 
 
 static func has_loot(body: Dictionary) -> bool:
-	return body.food + body.bandage + body.water + body.get("parts", 0) > 0
+	return not body.get("kit", {}).get("bag", {}).is_empty() or body.food + body.bandage + body.water + body.get("parts", 0) > 0
 
 
 func recover(body: Dictionary) -> String:
@@ -149,6 +205,8 @@ func recover(body: Dictionary) -> String:
 		found = found or body[item] > 0
 		life[item] += body[item]
 		body[item] = 0
+	if not body.get("kit", {}).get("bag", {}).is_empty():
+		return kit.recover(body.kit)
 	return "남은 소지품을 챙겼다." if found else "남은 물건이 없다."
 
 
@@ -182,7 +240,39 @@ func use(item: String) -> String:
 	return "%s 사용" % ITEMS[item]
 
 
+## 방문자는 owner가 0이다. 이전 인물의 가족도 같은 세계에 한 명만 존재한다.
+func assault_resident(owner_id: int, killed: bool, witnessed: bool) -> void:
+	if witnessed:
+		if not distrusted():
+			note("주민이 폭행을 목격했다. 당분간 자치회가 협조를 거부한다.")
+		life.distrust_until = clock + 60.0
+	if not killed:
+		return
+	if owner_id == 0:
+		arrivals.pending = 0
+		note("방문한 피난민 사망")
+		return
+	var kin := people[owner_id - 1]
+	if not kin.alive:
+		return
+	kin.alive = false
+	if kin.joined:
+		kin.joined = false
+		party.members = maxi(0, party.members - 1)
+	if owner_id == life.id:
+		life.known = true
+		note("가족 사망")
+	else:
+		note("이전 가족 사망")
+
+
+func distrusted() -> bool:
+	return clock < life.get("distrust_until", 0.0)
+
+
 func organize() -> String:
+	if distrusted():
+		return "폭행을 목격한 주민들이 회의를 거부한다."
 	if life.member:
 		if life.food <= 0:
 			return "나눌 식량이 없다."
@@ -210,6 +300,8 @@ func organize() -> String:
 
 
 func negotiate(group: String, absorb: bool) -> String:
+	if distrusted():
+		return "주민들이 대표 권한을 보류했다."
 	if not party.active or party.leader != life.id:
 		return "자치회 대표만 협상할 수 있다."
 	if relations[group] != "독립":
@@ -258,7 +350,7 @@ func note(message: String) -> void:
 		history.pop_front()
 
 
-func advance(seconds: float, outside: bool, running: bool) -> float:
+func advance(seconds: float, outside: bool, running: bool, exposure := 1.0) -> float:
 	if life.dead:
 		return 0.0
 	var before := clock
@@ -268,22 +360,23 @@ func advance(seconds: float, outside: bool, running: bool) -> float:
 	var safe_seconds := minf((1.0 - life.hunger) * 520.0, (1.0 - life.thirst) * 360.0) / rate
 	safe_seconds = minf(safe_seconds, (1.0 - life.fatigue) * 570.0 / rate)
 	if outside:
-		safe_seconds = minf(safe_seconds, life.warmth * 180.0)
+		safe_seconds = minf(safe_seconds, life.warmth * 180.0 / maxf(0.1, exposure))
 	life.hunger = minf(1.0, life.hunger + work / 520.0)
 	life.thirst = minf(1.0, life.thirst + work / 360.0)
 	life.fatigue = minf(1.0, life.fatigue + work / 570.0)
-	life.warmth = move_toward(life.warmth, 0.0 if outside else 1.0, seconds / 180.0)
+	life.warmth = move_toward(life.warmth, 0.0 if outside else 1.0, seconds / 180.0 * (exposure if outside else 1.0))
 	var loss := maxf(0.0, seconds - safe_seconds) * 0.7
 	var bleeding_since: float = clock - seconds if life.bleeding else INF
 	while clock >= (attacks + 1) * PERIOD:
 		_evacuate(before)
 		attacks += 1
+		factions.wave(self)
 		loss += _assault(outside)
 		arrivals.after_attack(self)
 		if life.bleeding:
 			bleeding_since = minf(bleeding_since, attacks * PERIOD)
 	_evacuate(before)
-	loss += maxf(0.0, clock - bleeding_since) * 0.55
+	loss += maxf(0.0, clock - bleeding_since) * BLEED_LOSS
 	return loss
 
 
@@ -357,6 +450,13 @@ func _evacuate(before: float) -> void:
 
 func _assault(outside: bool) -> float:
 	var strength := int(relations["방위대"] != "흡수") + int(relations["구청"] != "흡수")
+	var defence := campaign.wave()
+	if contested:
+		strength += defence
+	if relay:
+		strength += 1
+		relay = false
+		note("산길 송신탑의 조기 경보  ·  방어력 +1")
 	if party.active and party.stock > 0:
 		party.stock -= 1
 		strength += 1
@@ -420,7 +520,17 @@ func _family_aid() -> bool:
 func snapshot() -> Dictionary:
 	var state := {
 		"version": SAVE_VERSION,
+		"roster": roster.records,
 		"arrivals": arrivals.snapshot(),
+		"kit": kit.snapshot(),
+		"factions": factions.snapshot(),
+		"campaign": campaign.snapshot(), "contested": contested,
+		"gates": gates, "restock": restock,
+		"caches": caches,
+		"depot": depot,
+		"bundles": bundles,
+		"harvest": harvest,
+		"relay": relay,
 		"rng_seed": roll.seed,
 		"rng_state": roll.state,
 		"people": people,
@@ -450,6 +560,66 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if visitors.settled > data.party.members or (not data.party.active and visitors.settled > 0):
 		return false
+	var survivors := Roster.new()
+	if not survivors.restore(data.get("roster",{})):
+		return false
+	var regions := Campaign.new()
+	if not data.get("campaign",{}) is Dictionary or not regions.restore(data.get("campaign",{})) or not data.get("contested",false) is bool:
+		return false
+	var doors: Variant = data.get("gates",[false,false,false,false,false,false,false,false])
+	if not doors is Array or doors.size()!=8:
+		return false
+	for opened in doors:
+		if not opened is bool: return false
+	var timers: Variant = data.get("restock",{})
+	if not timers is Dictionary or timers.size()>512: return false
+	for key in timers:
+		if not key is String or not timers[key] is float or not is_finite(timers[key]) or timers[key] < 0.0: return false
+	var equipment := Inventory.new()
+	var groups := Factions.new()
+	if not equipment.restore(data.get("kit", {})) or not groups.restore(data.get("factions", {})):
+		return false
+	var piles: Variant = data.get("caches", {})
+	if not piles is Dictionary or piles.size() > 8192:
+		return false
+	for key in piles:
+		if not key is String or not equipment._usable(piles[key]):
+			return false
+	for body in data.bodies:
+		if not equipment._usable(body.get("kit", {})):
+			return false
+	var dropped: Variant = data.get("bundles", {})
+	if not dropped is Dictionary or dropped.size() > MAX_BUNDLES:
+		return false
+	for at in dropped:
+		if not at is Vector3 or not at.is_finite() or at.length() > 330:
+			return false
+		if not dropped[at] is Dictionary or dropped[at].is_empty() or not equipment._usable({"bag":dropped[at]}):
+			return false
+	var stores: Variant = data.get("depot", {})
+	var plots: Variant = data.get("harvest", [0.0, 0.0, 0.0])
+	if not stores is Dictionary or not plots is Array or plots.size() != 3 or not data.get("relay",false) is bool:
+		return false
+	for key in stores:
+		if not key is String or not (key in Inventory.GRAMS or key in ["food","water","bandage","parts"]):
+			return false
+		if not stores[key] is int or stores[key] < 1 or stores[key] > 9999:
+			return false
+	for deadline in plots:
+		if not deadline is float or not is_finite(deadline) or deadline < 0.0:
+			return false
+	roster = survivors
+	campaign = regions
+	contested = data.get("contested",false)
+	gates = doors.duplicate()
+	restock = timers.duplicate()
+	bundles = dropped.duplicate(true)
+	depot = stores.duplicate()
+	harvest = plots.duplicate()
+	relay = data.get("relay",false)
+	kit = equipment
+	factions = groups
+	caches = piles.duplicate(true)
 	arrivals = visitors
 	var state := data.duplicate(true)
 	for holder: Dictionary in [state.life] + state.bodies:
@@ -479,6 +649,9 @@ func _usable(data: Dictionary) -> bool:
 	if not _fits(data, SHAPES.world) or data.version != SAVE_VERSION:
 		return false
 	# 이 키가 없는 이전 저장본도 받아야 하므로 SHAPES에 넣지 않고, 없으면 0으로 본다.
+	var until: Variant = data.life.get("distrust_until", 0.0)
+	if not until is float or not (until >= 0 and until <= data.clock + 60.0):
+		return false
 	var breach: Variant = data.get("last_breach", 0)
 	if not breach is int or breach < 0 or breach > data.attacks:
 		return false
@@ -520,10 +693,13 @@ func _usable(data: Dictionary) -> bool:
 		if body.level < 0 or body.level > ARCADE:
 			return false
 		var bounds := Vector2(19, 17) if body.level == 0 else Vector2(6.8, 4.4)
+		if body.level == 0 and body.pos.z >= 16.4:
+			bounds = Vector2(281 if body.pos.x>41 else 41, 158)
 		if body.level == ARCADE:
 			bounds = Vector2(13.5, 3.7)
 		var stair: bool = body.level >= 1 and body.level <= 6 and body.pos.x < -1.0 and body.pos.z < 0.0
 		var height := 3.25 if stair else 0.5
+		if body.level==0 and body.pos.x>41 and body.pos.z>=17: height=18.0
 		if (
 			not body.pos.is_finite()
 			or absf(body.pos.x) > bounds.x

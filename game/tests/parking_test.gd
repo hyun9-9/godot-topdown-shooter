@@ -32,7 +32,7 @@ func _initialize() -> void:
 	await process_frame
 	root.size = Vector2i(1600, 900)
 	for scenario: Callable in [
-		_opens_in_the_parking_lot, _every_marker_has_one_body, _cars_stop_the_character, _boundary_is_closed,
+		_opens_in_the_parking_lot, _every_marker_has_one_body, _cars_stop_the_character, _only_the_south_gate_opens,
 		_direct_route_arrives, _detours_arrive, _restart_allows_another_try, _keys_follow_the_screen,
 		_round_trip_keeps_the_character, _hud_stays_clear,
 	]:
@@ -98,8 +98,8 @@ func _cars_stop_the_character() -> void:
 		_check(_player.state == Character.State.IDLE, "stops running against the car")
 
 
-func _boundary_is_closed() -> void:
-	# 경계나 건물에 여러 자리에서 비스듬히 밀어붙여도 밖으로 나가지 못한다
+func _only_the_south_gate_opens() -> void:
+	# 출발점에서 남쪽 세 방향만 외곽 시가지로 이어진다. 나머지 45개 경로는 계속 막힌다.
 	for at: Vector3 in [START, Vector3(-11, 0, 13), Vector3(11, 0, 13), Vector3(-11, 0, -11), Vector3(11, 0, -11), DOOR]:
 		for i in 8:
 			_put(at)
@@ -107,6 +107,9 @@ func _boundary_is_closed() -> void:
 			_player.wants_run = true
 			await _ticks(150)
 			var end := _player.global_position
+			if at == START and i in [3,4,5]:
+				_check(end.z>17 and end.z<26 and absf(end.x)<8 and absf(end.y)<0.02,"walks through south gate %s" % end)
+				continue
 			_check(absf(end.x) < LIMIT.x and absf(end.z) < LIMIT.y and absf(end.y) < 0.02, "stays inside from %s, got %s" % [at, end])
 
 

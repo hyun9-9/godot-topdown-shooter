@@ -16,9 +16,22 @@ const DEFAULT_VOLUMES := {&"Master": 1.0, &"BGM": 0.3, &"SFX": 1.0, &"Ambience":
 ## 이벤트 → [변형 개수(최대), 기본 음량(dB), 피치 변화 폭(±), 동시에 겹칠 수 있는 수]
 ## 실제 변형 수는 variation_count()가 파일을 세어 정한다 (01부터 이어서 있는 데까지)
 const EVENTS := {
+	&"weather/rain": [1, -12.0, 0.0, 1],
+	&"weather/eaves": [1, -12.0, 0.0, 1],
+	&"weather/thunder": [2, -11.0, 0.022, 1],
+	&"field/kit": [2, -14.0, 0.05, 2],
+	&"field/latch": [2, -14.0, 0.05, 2],
+	&"field/cloth": [2, -15.0, 0.05, 2],
+	&"field/tools": [2, -14.0, 0.055, 2],
 	&"door/open": [1, -13.0, 0.026, 2],
 	&"door/close": [1, -11.0, 0.026, 2],
 	&"items/search": [3, -12.0, 0.03, 2],
+	&"melee/pipe": [3, -6.0, 0.04, 3],
+	&"melee/knife": [3, -7.0, 0.035, 3],
+	&"melee/swing": [3, -14.0, 0.06, 2],
+	&"melee/punch": [4, -6.5, 0.055, 3],
+	&"melee/stomp": [4, -5.0, 0.045, 2],
+	&"combat/blast": [1, -5.0, 0.04, 2],
 	&"combat/shot": [4, -7.0, 0.04, 6],
 	&"combat/empty": [4, -8.0, 0.05, 2],
 	&"combat/casing": [4, -22.0, 0.08, 3],

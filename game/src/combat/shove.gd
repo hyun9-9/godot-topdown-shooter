@@ -13,6 +13,10 @@ var cooldown := 0.0
 var _pending := 0.0
 
 
+func busy() -> bool:
+	return _pending > 0.0
+
+
 func cancel() -> void:
 	_pending = 0.0
 

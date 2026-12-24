@@ -43,6 +43,16 @@ func _initialize() -> void:
 			failed = true
 	for item in ["shot_fx.gd", "shot_fx.gd.uid", "tracer.gdshader", "tracer.gdshader.uid"]:
 		_transfer(BASE + item)
+	# 새 장비의 메시·연출은 본편 쪽이 원본이다. 실험실에 독립된 사본을 둔다.
+	for local: String in ["character/held.gd", "combat/blast.gd", "combat/contacts.gd"]:
+		for ext in ["", ".uid"]:
+			var source := game.path_join("src/" + local + ext)
+			var target: String = ProjectSettings.globalize_path(BASE + local.get_file() + ext)
+			if not check and DirAccess.copy_absolute(source,target) != OK:
+				failed = true
+			if not FileAccess.file_exists(source) or FileAccess.get_sha256(source) != FileAccess.get_sha256(target):
+				failed = true
+				printerr("Combat preview mismatch ", local)
 	for name: String in COUNTS:
 		for n in range(1, COUNTS[name] + 1):
 			var sound := PACK + name + "/%02d.wav" % n

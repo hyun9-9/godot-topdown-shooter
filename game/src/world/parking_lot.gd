@@ -39,6 +39,8 @@ func _ready() -> void:
 	# 기존 배경의 가로수와 낮은 수풀은 실제 건물보다 뒤로 보낸다.
 	$Courtyard/Visuals/NorthGrove.position.z -= 3.4
 	$Courtyard/Visuals/WestGrove.position.x -= 3.0
+	$Courtyard/Visuals/SouthGrove.hide()
+	$Courtyard/Visuals/Barricade.hide()
 	_clear_hedges($Courtyard/Visuals/Ground)
 	_open_fronts($Courtyard/Obstacles)
 	preload("res://src/neighborhood/market.gd").obstacles($Courtyard/Obstacles)
@@ -106,9 +108,10 @@ func _add_body(marker: Marker3D) -> void:
 ## 외곽과 건물 전체를 막던 실험실 표식 대신 실제 건물 벽을 쓴다.
 ## 길찾기 지도에 필요한 거리 쪽 벽과 모서리는 여기서 남긴다.
 func _open_fronts(obstacles: Node3D) -> void:
-	for id in ["Building103", "Steps", "EndX-1", "EndZ-1", "Shop0", "Shop1", "Shop2"]:
+	for id in ["Building103", "Steps", "EndX-1", "EndZ-1", "EndZ1", "Shop0", "Shop1", "Shop2"]:
 		obstacles.get_node(id).free()
 	for side in [-1, 1]:
+		_barrier(obstacles, Vector3(12.0 * side, 1.5, 17.25), Vector3(16.0,3,0.5))
 		_barrier(obstacles, Vector3(7.0 * side, 1.6, -14.55), Vector3(12.0, 3.2, 0.14))
 	_barrier(obstacles, Vector3(-19.25, 1.5, 14.05), Vector3(0.5, 3, 5.9))
 	_barrier(obstacles, Vector3(-19.25, 1.5, -13.05), Vector3(0.5, 3, 3.9))
@@ -136,7 +139,7 @@ func _clear_hedges(ground: MeshInstance3D) -> void:
 			var indices := PackedInt32Array()
 			for j in range(0, points.size(), 3):
 				var at := (points[j] + points[j + 1] + points[j + 2]) / 3.0
-				if at.y > 0 and ((absf(at.x) < 10 and at.z < -18) or (at.x < -18 and absf(at.z) < 13.3)):
+				if at.y > 0 and ((at.z > 17.0) or (absf(at.x) < 10 and at.z < -18) or (at.x < -18 and absf(at.z) < 13.3)):
 					continue
 				indices.append(j)
 				indices.append(j + 1)

@@ -13,6 +13,9 @@ signal footstep(origin: Vector3, radius: float)
 ## 행동 소음에는 실제 동작의 소리를 쓴다. 순찰대만 발걸음과 같은 반경으로 듣는다.
 signal disturbance(origin:Vector3,radius:float)
 
+## 새 인물, 불러오기, 수면 뒤 직전 호흡 재생을 정리한다.
+signal stamina_reset
+
 enum State { IDLE, WALK, RUN, CROUCH, DOWN }
 
 ## 발소리가 들리는 거리 (m)
@@ -35,13 +38,52 @@ const HEAD_FROM := 0.86
 const LEGS_BELOW := 0.42
 const HEAD_DAMAGE := 1.5
 const LEG_DAMAGE := 0.6
-## 다리 피해 1당 보행 부상도와 초당 회복량. 소총 한 발의 영향은 약 4초다
+## 다리 피해 1당 보행 부상도와 초당 회복량. 소총 한 발의 영향은 약 4초지만 피가 나는 동안에는 훨씬 더디게 낫는다
 const LIMP_PER_DAMAGE := 0.045
 const LIMP_RECOVERY := 0.11
+const BLEEDING_LIMP_RECOVERY := 0.016
 ## 보행 부상이 가장 심할 때의 감속 비율
 const LIMP_SLOWDOWN := 0.3
 ## 몸 가운데에서 이보다 가까이 맞으면 총알 방향으로 어느 다리인지 정한다 (m)
 const LEG_CENTER := 0.02
+## 통증을 0에서 1까지 채우는 피해량과 다리를 맞은 뒤의 최소 통증
+const FULL_PAIN_DAMAGE := 40.0
+const LEG_PAIN := 0.28
+## 통증의 초당 회복량. 피가 나는 동안에는 더디게 줄고 BLEEDING_PAIN까지만 내려간다
+const PAIN_RECOVERY := 0.04
+const BLEEDING_PAIN_RECOVERY := 0.012
+const BLEEDING_PAIN := 0.18
+## 실제로 달리는 동안 보행 부상과 통증이 낫는 비율
+const RUN_HEALING := 0.6
+## 제 속도를 다 낼 때 초당 쓰는 스태미나. 덜 나아간 만큼 덜 쓴다
+const SPRINT_COST := 0.2
+const RUN_COST := 0.035
+## 달리기를 멈추고 이 시간(초)이 지나면 회복한다. 아래는 가만히 있을 때와 걸을 때의 초당 회복량이다
+const RECOVERY_DELAY := 0.8
+const STILL_RECOVERY := 0.16
+const WALK_RECOVERY := 0.1
+## 지친 뒤 다시 달리려면 이만큼 회복하고, 달리려는 의도도 한 번 거둬야 한다
+const RESUME_STAMINA := 0.35
+## 갈증이 가장 심할 때 더 쓰는 비율과 피로가 가장 심할 때 덜 회복하는 비율
+const THIRST_COST := 0.3
+const FATIGUE_SLOWDOWN := 0.4
+## 보행 부상, 통증, 출혈로 달릴 때 더 쓰는 비율. 절뚝여 느려져도 시간당 비용은 건강할 때보다 크다
+const LIMP_COST := 0.72
+const PAIN_COST := 0.45
+const BLEEDING_COST := 0.2
+## 보행 부상, 통증, 출혈로 덜 회복하는 비율과 모두 겹쳐도 남는 회복 비율
+const LIMP_REST_LOSS := 0.22
+const PAIN_REST_LOSS := 0.32
+const BLEEDING_REST_LOSS := 0.25
+const MIN_REST := 0.45
+## 숨 한 번의 길이 (초). 편히 쉴 때와 가장 숨찰 때
+const REST_BREATH := 3.5
+const HARD_BREATH := 1.15
+## 숨찬 정도가 몸 상태를 늦게 따라가는 시간 (초)
+const BREATH_LAG := 1.2
+## 통증이 숨을 가쁘게 하는 정도와 다친 다리로 달릴 때 더해지는 정도. 서 있을 때는 살짝만 가쁘다
+const PAIN_BREATH_LOAD := 0.15
+const LIMP_BREATH_LOAD := 0.2
 
 ## 세계 안에서 인물을 구분하는 ID. 조종하는 사람이나 계정과는 별개다
 @export var character_id: StringName
@@ -74,6 +116,14 @@ var wants_sprint := false
 var wants_aim := false
 var wants_crouch := false
 
+# 몸 상태: 생존 수치를 맡은 쪽이 0~1로 채운다. 절반을 넘으면서부터 영향을 준다
+## 피로. 심할수록 스태미나가 더디게 찬다
+var fatigue := 0.0
+## 갈증. 심할수록 달릴 때 스태미나를 더 쓴다
+var thirst := 0.0
+## 치료하지 않은 출혈이 있는지. 구역(district)의 상태를 비춘 값이라 여기서는 지우기만 하고 시작하지 않는다
+var bleeding := false
+
 # 판정 결과: 다른 쪽은 읽기만 한다
 var state := State.IDLE
 ## 가려는 쪽으로 전력 질주하고 있는지. 이때도 state는 RUN이다
@@ -86,9 +136,21 @@ var height := 0.0
 var limp := 0.0
 ## 다친 쪽. -1은 왼쪽, 1은 오른쪽이고 양쪽을 다치면 0에 가까워진다
 var limp_side := 0.0
+## 통증 (0~1). 맞으면 쌓이고 서서히 가라앉는다. 심할수록 달리기가 힘들고 스태미나가 더디게 찬다
+var pain := 0.0
+## 달릴 수 있는 여력 (0~1). 달려서 실제로 나아간 만큼 줄고, 쉬거나 걸으면 찬다
+var stamina := 1.0
+## 스태미나가 바닥나 달리지 못하는지. 달리려 해도 걷는다
+var exhausted := false
+## 숨찬 정도 (0~1). 줄어든 스태미나와 달리는 세기를 서서히 따라간다
+var breath_load := 0.0
+## 호흡 한 주기의 진행도 (0~1). 0에서 들이쉬고 0.42쯤부터 내쉰다. 소리와 자세가 함께 이 값을 따른다
+var breath_phase := 0.0
 
 ## 걸음 진행도. 1이 되면 디딘다. 첫걸음은 반 보폭이라 0.5에서 시작한다
 var _step_progress := 0.5
+## 마지막으로 달린 뒤 지난 시간 (초)
+var _rest_time := RECOVERY_DELAY
 ## 지금 판정하는 타격의 부위와 맞은 자리 (인물 기준, 발밑이 원점)
 var _hit_part := &"torso"
 var _hit_offset := Vector3.ZERO
@@ -106,6 +168,8 @@ func _ready() -> void:
 
 
 ## 총알이나 타격에 맞았다. direction은 힘이 나아가는 세계 방향, point는 맞은 세계 위치다
+var armor := 0.0
+
 func take_hit(damage: float, direction: Vector3, point: Vector3) -> void:
 	if damage <= 0.0 or health.safe or not health.is_alive():
 		return
@@ -118,7 +182,7 @@ func take_hit(damage: float, direction: Vector3, point: Vector3) -> void:
 		damage *= LEG_DAMAGE
 		_hit_part = &"leg"
 		_hit_offset.x = _leg_side(_hit_offset.x, (global_basis.inverse() * direction).x) * maxf(absf(_hit_offset.x), LEG_CENTER)
-	health.apply(damage, direction)
+	health.apply(damage * (1.0 - armor), direction)
 	_hit_part = &"torso"
 	_hit_offset = Vector3.ZERO
 
@@ -134,8 +198,11 @@ func _leg_side(offset: float, push: float) -> float:
 
 ## 다친 데 없이 일어선 처음 상태로 되돌린다
 func revive() -> void:
+	fatigue = 0.0
+	thirst = 0.0
 	health.reset()
-	_clear_limp()
+	_clear_injury()
+	restore_stamina()
 	collision_layer = CHARACTER_LAYER
 	state = State.IDLE
 	velocity = Vector3.ZERO
@@ -144,13 +211,56 @@ func revive() -> void:
 	_model.stand_up()
 
 
+## 저장 시 회복 대기 시간도 보관한다. 수면과 재시작은 이 지연 없이 시작한다.
+func recovery_wait() -> float:
+	return RECOVERY_DELAY - _rest_time
+
+
+## 통증도 함께 불러온다. limp와 limp_side는 부르는 쪽이 먼저 채워 둔다
+func load_stamina(data: Dictionary) -> void:
+	stamina = data.get("stamina", 1.0)
+	exhausted = data.get("exhausted", false) or stamina <= 0.0
+	_rest_time = RECOVERY_DELAY - data.get("recovery_wait", 0.0)
+	pain = data.get("pain", 0.0)
+	_show_limp()
+	_set_breath(data.get("breath_load", 0.0), data.get("breath_phase", 0.0))
+
+
+## 푹 쉬고 난 뒤 스태미나와 호흡을 처음 상태로 되돌린다. 부상은 낫지 않으므로 rest_injury()를 따로 부른다
+func restore_stamina() -> void:
+	stamina = 1.0
+	exhausted = false
+	_rest_time = RECOVERY_DELAY
+	_set_breath(0.0, 0.0)
+	stamina_reset.emit()
+
+
+## 자는 동안 흐른 시간(초)만큼 보행 부상과 통증을 가라앉힌다. 피가 멎지 않았으면 낫지 않는다
+func rest_injury(seconds: float) -> void:
+	if not bleeding and seconds > 0.0:
+		_recover_injury(seconds)
+
+
 ## 외형에만 반영하고 이동과 방향 전환은 그대로 허용한다.
+## 빗나가도 휘두른 힘은 돌아오지 않는다. 통증이 심할 때는 더 빨리 지친다.
+func spend_punch(factor := 1.0) -> bool:
+	var cost := (0.115 + 0.045 * pain) * factor
+	if exhausted or stamina < cost:
+		return false
+	stamina = maxf(0.0, stamina - cost)
+	exhausted = stamina <= 0.0
+	_rest_time = 0.0
+	return true
+
+
 func set_hands_up(value: bool) -> void:
 	_model.hands_up = value
 
 
 func _on_hurt(amount: float, direction: Vector3) -> void:
+	pain = minf(pain + amount / FULL_PAIN_DAMAGE, 1.0)
 	if _hit_part == &"leg":
+		pain = maxf(pain, LEG_PAIN)
 		var added := amount * LIMP_PER_DAMAGE
 		limp_side = (limp_side * limp + signf(_hit_offset.x) * added) / (limp + added)
 		limp = minf(limp + added, 1.0)
@@ -161,7 +271,8 @@ func _on_hurt(amount: float, direction: Vector3) -> void:
 func _on_died(direction: Vector3) -> void:
 	state = State.DOWN
 	_clear_motion()
-	_clear_limp()
+	_clear_injury()
+	_set_breath(0.0, 0.0)
 	# 쓰러진 자리의 선 캡슐에 총알이 맞지 않게 한다. 바닥과 벽에는 계속 닿는다
 	collision_layer = 0
 	_model.fall(global_basis.inverse() * _room_to_fall(direction), _hit_offset.x)
@@ -174,9 +285,24 @@ func _clear_motion() -> void:
 	_model.guarding = false
 
 
-func _clear_limp() -> void:
+## 쓰러지거나 되살아날 때 보행 부상, 통증, 출혈을 모두 지운다
+func _clear_injury() -> void:
+	bleeding = false
+	pain = 0.0
 	limp = 0.0
 	limp_side = 0.0
+	_model.pain = 0.0
+	_show_limp()
+
+
+## 흐른 시간만큼 보행 부상과 통증을 가라앉힌다. 피가 나는 동안에는 더디고 통증이 남는다
+func _recover_injury(seconds: float) -> void:
+	limp = move_toward(limp, 0.0, (BLEEDING_LIMP_RECOVERY if bleeding else LIMP_RECOVERY) * seconds)
+	if limp == 0.0:
+		limp_side = 0.0
+	# 이미 BLEEDING_PAIN보다 덜 아프면 그대로 둔다. 회복하면서 통증이 늘지 않는다
+	var lowest := minf(pain, BLEEDING_PAIN) if bleeding else 0.0
+	pain = move_toward(pain, lowest, (BLEEDING_PAIN_RECOVERY if bleeding else PAIN_RECOVERY) * seconds)
 	_show_limp()
 
 
@@ -203,17 +329,16 @@ func _physics_process(delta: float) -> void:
 	if state == State.DOWN:
 		_slide_to_rest(delta)
 		return
-	if limp > 0.0:
-		limp = move_toward(limp, 0.0, LIMP_RECOVERY * delta)
-		if limp == 0.0:
-			limp_side = 0.0
-		_show_limp()
+	if limp > 0.0 or pain > 0.0:
+		# state는 지난 틱에 실제로 움직인 결과라, 벽에 막혀 제자리면 달리는 것으로 치지 않는다
+		_recover_injury(delta * (RUN_HEALING if state == State.RUN else 1.0))
 	_update_stance(delta)
 	_move(delta)
 	_turn(delta)
 	_update_state()
 	_model.sprinting = sprinting
 	_model.guarding = wants_aim
+	_model.pain = pain
 	# 부딪혀 멈췄으면 걷는 동작도 멈추도록, 바라던 속도가 아니라 충돌 뒤의 속도를 넘긴다
 	var crouch_amount := inverse_lerp(stand_height, crouch_height, height)
 	_model.animate(global_basis.inverse() * velocity, state == State.RUN, crouch_amount, delta)
@@ -246,7 +371,7 @@ func _move(delta: float) -> void:
 	var speed := walk_speed
 	if crouched:
 		speed = crouch_speed
-	elif wants_aim:
+	elif wants_aim or exhausted:
 		speed = walk_speed
 	elif wants_sprint:
 		speed = sprint_speed
@@ -268,7 +393,9 @@ func _move(delta: float) -> void:
 	move_and_slide()
 	# 순간이동은 빼고 이번 이동으로 실제 나아간 거리만 센다
 	var moved := global_position - from
-	_count_steps(Vector2(moved.x, moved.z).length(), grounded and is_on_floor(), delta)
+	var distance := Vector2(moved.x, moved.z).length()
+	_count_steps(distance, grounded and is_on_floor(), delta)
+	_update_stamina(distance, delta)
 
 
 ## 지면에서 실제로 이동한 만큼 센다. 짧게 끊어 걸어도 이미 내디딘 거리는 남긴다.
@@ -298,6 +425,43 @@ func _count_steps(distance: float, grounded: bool, delta: float) -> void:
 		footstep.emit(global_position, radius)
 
 
+## 달려서 실제로 나아간 만큼만 쓰고, 달리지 않으면 잠시 뒤부터 회복한다. 의도 값은 바꾸지 않는다.
+func _update_stamina(distance: float, delta: float) -> void:
+	if delta <= 0.0:
+		return
+	var speed := distance / delta
+	var wants_fast := wants_run or wants_sprint
+	var effort := 0.0
+	if wants_fast and speed >= MOVING_SPEED and not (crouched or wants_aim or exhausted):
+		effort = minf(speed / sprint_speed, 1.0)
+		var cost := SPRINT_COST * effort if wants_sprint else RUN_COST * minf(speed / run_speed, 1.0)
+		cost *= 1.0 + LIMP_COST * limp + PAIN_COST * pain + (BLEEDING_COST if bleeding else 0.0)
+		stamina = maxf(stamina - cost * (1.0 + THIRST_COST * smoothstep(0.5, 1.0, thirst)) * delta, 0.0)
+		exhausted = stamina <= 0.0
+		_rest_time = 0.0
+	else:
+		_rest_time = minf(_rest_time + delta, RECOVERY_DELAY)
+		if _rest_time >= RECOVERY_DELAY:
+			var gain := STILL_RECOVERY if speed < MOVING_SPEED else WALK_RECOVERY
+			gain *= maxf(1.0 - LIMP_REST_LOSS * limp - PAIN_REST_LOSS * pain - (BLEEDING_REST_LOSS if bleeding else 0.0), MIN_REST)
+			stamina = minf(stamina + gain * (1.0 - FATIGUE_SLOWDOWN * smoothstep(0.5, 1.0, fatigue)) * delta, 1.0)
+		# 다 회복해도 의도를 거둘 때까지는 걷는다. 누른 채로 갑자기 다시 뛰쳐나가지 않는다
+		if stamina >= RESUME_STAMINA and not wants_fast:
+			exhausted = false
+	# 스태미나가 20% 남으면 이미 가장 숨차다. 늦게 따라가므로 잠깐 뛴 정도로는 거칠어지지 않는다
+	var target := lerpf(smoothstep(0.0, 0.8, 1.0 - stamina), 1.0, (0.3 + LIMP_BREATH_LOAD * limp) * effort + PAIN_BREATH_LOAD * pain)
+	var amount := lerpf(breath_load, target, 1.0 - exp(-delta / BREATH_LAG))
+	_set_breath(amount, fmod(breath_phase + delta / lerpf(REST_BREATH, HARD_BREATH, amount), 1.0))
+
+
+## 호흡은 여기서만 바꾼다. 모델은 animate() 전에 같은 값을 받아 소리와 어긋나지 않는다
+func _set_breath(amount: float, phase: float) -> void:
+	breath_load = amount
+	breath_phase = phase
+	_model.breath_load = amount
+	_model.breath_phase = phase
+
+
 func _turn(delta: float) -> void:
 	if Vector2(look_direction.x, look_direction.z).is_zero_approx():
 		return
@@ -312,6 +476,6 @@ func _update_state() -> void:
 	elif Vector2(velocity.x, velocity.z).length() < MOVING_SPEED:
 		state = State.IDLE
 	else:
-		state = State.RUN if (wants_run or wants_sprint) and not wants_aim else State.WALK
+		state = State.RUN if (wants_run or wants_sprint) and not (wants_aim or exhausted) else State.WALK
 	# 급히 돌아서며 아직 반대로 밀리는 동안은 질주로 치지 않는다
 	sprinting = state == State.RUN and wants_sprint and velocity.dot(move_direction * Vector3(1, 0, 1)) > 0.0

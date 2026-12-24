@@ -69,6 +69,14 @@ func begin(who: Character) -> bool:
 	return true
 
 
+## 폭행이 확인된 인물은 확인 중이거나 이미 통과했더라도 불응으로 본다
+func provoke(who: Character) -> void:
+	if enabled:
+		reset()
+		subject = who
+		_flee()
+
+
 ## 정지를 요구했거나 확인하는 중. 그동안 아무도 공격하지 않는다
 func is_active() -> bool:
 	return phase == Phase.STOP or phase == Phase.INSPECT

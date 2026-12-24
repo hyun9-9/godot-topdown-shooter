@@ -43,6 +43,7 @@ var _edge := ColorRect.new()
 var _edge_material := ShaderMaterial.new()
 var _marks := Control.new()
 var _health := Control.new()
+var _stamina := Control.new()
 var _notice := PlainLabel.new()
 var _notice_left := 0.0
 ## 맞은 방향들. toward는 화면에서 쏜 쪽, left는 남은 시간
@@ -75,9 +76,12 @@ func _ready() -> void:
 	_health.size = Vector2(BAR_LEFT + BAR_LENGTH + BAR_RIGHT, HEALTH_HEIGHT)
 	_health.draw.connect(_draw_health)
 	add_child(_health)
+	_stamina.name = "Stamina"
+	_stamina.draw.connect(_draw_stamina)
+	add_child(_stamina)
 	_notice.name = "Notice"
 	add_child(_notice)
-	for part: Control in [_edge, _marks, _health, _notice]:
+	for part: Control in [_edge, _marks, _health, _stamina, _notice]:
 		part.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	reset()
 
@@ -170,8 +174,16 @@ func _update() -> void:
 	_health.visible = health_part < 1.0 and health.is_alive()
 	# 아래 여백에 붙여 안내 문구(_notice)보다 늘 아래에 둔다. 좁은 화면에서는 선을 줄인다.
 	_health.size = Vector2(minf(BAR_LEFT + BAR_LENGTH + BAR_RIGHT, screen.x - MARGIN * 2.0), HEALTH_HEIGHT)
-	_health.position = Vector2((screen.x - _health.size.x) * 0.5, screen.y - MARGIN - _health.size.y).round()
+	_health.position = Vector2((screen.x - _health.size.x) * 0.5, screen.y - MARGIN - 5.0 - _health.size.y).round()
 	_health.queue_redraw()
+
+	# 체력선 아래 여백만 쓴다. 기운을 다 회복하면 조용히 사라진다.
+	_stamina.visible = health.is_alive() and (_character.stamina < 0.995 or _character.exhausted)
+	if _stamina.visible:
+		_stamina.position = _health.position + Vector2(0, HEALTH_HEIGHT + 1.0)
+		_stamina.size = Vector2(_health.size.x, 12.0)
+		_stamina.modulate.a = 1.0 if _character.exhausted else smoothstep(0.005, 0.085, 1.0 - _character.stamina)
+		_stamina.queue_redraw()
 
 	_notice.visible = _notice_left > 0.0
 	_notice.modulate.a = clampf(_notice_left / 0.4, 0.0, 1.0)
@@ -184,13 +196,44 @@ func _draw_health() -> void:
 	var color := RED if health_part < 0.35 else TEAL
 	var length := _health.size.x - BAR_LEFT - BAR_RIGHT
 	_health.draw_rect(Rect2(Vector2.ZERO, _health.size), Color(AlertHud.DARK, 0.78))
-	_health.draw_rect(Rect2(6, 6, 8, 2), AlertHud.WHITE)
-	_health.draw_rect(Rect2(9, 3, 2, 8), AlertHud.WHITE)
+	if _character.bleeding:
+		# 피가 나는 동안에는 십자 자리에 핏방울을 그린다. 붕대를 감으면 십자로 돌아온다.
+		var drop := PackedVector2Array([Vector2(10, 2), Vector2(11.4, 4.6),
+			Vector2(12.7, 6.7), Vector2(13.2, 8.4), Vector2(12.7, 10.1),
+			Vector2(11.5, 11.2), Vector2(10, 11.6), Vector2(8.5, 11.2),
+			Vector2(7.3, 10.1), Vector2(6.8, 8.4), Vector2(7.3, 6.7), Vector2(8.6, 4.6)])
+		_health.draw_colored_polygon(drop, RED)
+		# 왼쪽 아래의 짧은 반사광
+		_health.draw_line(Vector2(8.4, 8.0), Vector2(9.1, 9.7), Color(AlertHud.WHITE, 0.8), 1.0, true)
+	else:
+		_health.draw_rect(Rect2(6, 6, 8, 2), AlertHud.WHITE)
+		_health.draw_rect(Rect2(9, 3, 2, 8), AlertHud.WHITE)
 	_health.draw_rect(Rect2(BAR_LEFT, 5, length, 4), Color(AlertHud.WHITE, 0.2))
 	_health.draw_rect(Rect2(BAR_LEFT, 5, length * _trail, 4), AlertHud.AMBER)
 	_health.draw_rect(Rect2(BAR_LEFT, 5, length * health_part, 4), color)
 	for quarter: int in [1, 2, 3]:
 		_health.draw_rect(Rect2(roundf(BAR_LEFT + length * quarter * 0.25), 5, 1, 4), AlertHud.DARK)
+
+
+## 숨이 차면 작은 폐와 잔량을 보인다. 탈진 중에만 다시 달릴 수 있는 지점에 눈금을 긋는다.
+func _draw_stamina() -> void:
+	var length := _stamina.size.x - BAR_LEFT - BAR_RIGHT
+	var color := AlertHud.AMBER if _character.exhausted else AlertHud.WHITE
+	_stamina.draw_rect(Rect2(Vector2.ZERO, _stamina.size), Color(AlertHud.DARK, 0.78))
+	_stamina.draw_rect(Rect2(BAR_LEFT, 5, length, 2), Color(AlertHud.WHITE, 0.20))
+	_stamina.draw_rect(Rect2(BAR_LEFT, 5, length * _character.stamina, 2), color)
+	if _character.exhausted:
+		var threshold := BAR_LEFT + length * Character.RESUME_STAMINA
+		_stamina.draw_line(Vector2(threshold, 2), Vector2(threshold, 10), color, 1.5)
+	_stamina.draw_line(Vector2(10, 1), Vector2(10, 5), color, 1.4)
+	var phase := _character.breath_phase
+	var fill := smoothstep(0.0, 0.42, phase) - smoothstep(0.42, 1.0, phase)
+	var width := 4.5 + 1.4 * fill * _character.breath_load
+	for side in [-1.0, 1.0]:
+		var half := PackedVector2Array([Vector2(10, 4), Vector2(10 + side * 2, 3),
+			Vector2(10 + side * width, 7), Vector2(10 + side * width, 10),
+			Vector2(10 + side, 9), Vector2(10 + side, 5)])
+		_stamina.draw_colored_polygon(half, color)
 
 
 ## 스친 쪽에 가는 물결 두 줄이 조금 퍼지며 사라진다. 좌우가 같은 모양이라 총알이 온 쪽을 드러내지 않는다

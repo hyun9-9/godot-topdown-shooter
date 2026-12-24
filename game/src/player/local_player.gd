@@ -20,7 +20,9 @@ const SETTLED_DOT := 0.9999
 @onready var character: Character = get_node(character_path)
 @onready var camera: Camera3D = get_node(camera_path)
 
+var ui_blocked := false
 var work_target := Vector3.INF
+var breathing := preload("res://src/audio/breath_audio.gd").new()
 
 ## 몸을 돌리기로 정한 이동 방향. 짧게 눌렀다 떼도 여기까지는 마저 돌고, 다 돌면 0으로 비운다
 var _heading := Vector3.ZERO
@@ -33,10 +35,19 @@ var _grace_left := 0.0
 func _ready() -> void:
 	# 같은 물리 틱 안에서 인물보다 먼저 의도를 채운다
 	process_physics_priority = -10
+	breathing.subject = character
+	add_child(breathing)
 
 
 func _physics_process(delta: float) -> void:
 	# 화면 오른쪽과 아래쪽을 지면 위의 방향으로 바꾼다. 카메라를 기울였어도 옆으로 눕히지는 않는다
+	if ui_blocked:
+		character.move_direction = Vector3.ZERO
+		character.look_direction = Vector3.ZERO
+		character.wants_aim = false
+		character.wants_run = false
+		character.wants_sprint = false
+		return
 	var screen_right := camera.global_basis.x
 	var screen_down := screen_right.cross(Vector3.UP)
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")

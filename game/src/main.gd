@@ -35,6 +35,9 @@ const TWITCH := 0.12
 @export var first_map := &"ParkingLot"
 
 ## 지금 열린 맵
+var field := preload("res://src/neighborhood/expedition.gd").new()
+var room := preload("res://src/net/lan_room.gd").new()
+var fight := preload("res://src/combat/brawl.gd").new()
 var sound:=preload("res://src/audio/district_audio.gd").new()
 var map: Node3D
 var building: Tenement
@@ -72,12 +75,27 @@ func _ready() -> void:
 	_shop_prompt.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	_combat_hud.add_child(_work)
 	add_child(sound)
+	# 자식은 뒤에서부터 퇴장한다. 호흡과 발소리를 먼저 멈춘 뒤 관리자가 마지막 믹스를 기다린다.
+	move_child(sound, 0)
+	room.name = "Room"
+	room.faction_count = 3
+	add_child(room)
+	room.setup(_player.character)
+	add_child(field)
+	field.setup(self)
 	enter_map(first_map)
 	if map is ParkingLot:
 		for scene_id in ["indoor", "stairs", "walk", "family", "surfaces"]:
 			if OS.get_cmdline_user_args().has("--" + scene_id):
 				practice(scene_id)
 				break
+
+
+# 창을 닫을 때도 노드가 사라지기 전에 방장의 세계부터 저장한다.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_instance_valid(room) and room.online():
+		if room.leave():
+			get_tree().quit()
 
 
 func practice(mode: String) -> void:
@@ -117,10 +135,15 @@ func practice(mode: String) -> void:
 func _physics_process(delta: float) -> void:
 	if not map is ParkingLot:
 		return
-	building.step(delta)
+	if field.shared.client():
+		building.remote_step()
+	else:
+		building.step(delta)
+		fight.tick(delta, building, map, _busy_hands())
+	field.advance(delta)
 	var actor := _player.character
 	var blocked: bool = not actor.health.is_alive() or map.patrol.checkpoint.is_active()
-	var result := first_stores.tick(delta, actor.position, blocked or actor.state == actor.State.RUN)
+	var result := "" if field.shared.client() else first_stores.tick(delta, actor.position, blocked or actor.state == actor.State.RUN)
 	if not result.is_empty():
 		_combat_hud.announce(result)
 	sound.update_world(building,map,delta)
@@ -132,6 +155,8 @@ func _physics_process(delta: float) -> void:
 			_shop_prompt.text = "E   공동현관 닫기" if building.entrance.opened else "E   공동현관 열기"
 		else:
 			_shop_prompt.text = first_stores.prompt(actor.position)
+	if not blocked and not _busy_hands() and _shop_prompt.text.is_empty():
+		_shop_prompt.text = field.hint()
 	_shop_prompt.visible = not _shop_prompt.text.is_empty()
 	_update_objective()
 
@@ -159,11 +184,26 @@ func _show_work() -> void:
 	_work.show_work(_camera.unproject_position(target + Vector3.UP * 1.55), progress, parts)
 
 
+func _busy_hands() -> bool:
+	return field.panel.active() or $Controls.side_width() > 0.0 or first_stores.searching >= 0 or first_stores.arcade.searching >= 0
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if map is ParkingLot and not _busy_hands() and _player.character.health.is_alive():
+		field.fire()
+		get_viewport().set_input_as_handled()
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or event.alt_pressed:
 		return
 	var code: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
 	var viewport := get_viewport()
+	if map is ParkingLot and field.key(code):
+		viewport.set_input_as_handled()
+		return
 	if code==KEY_F10:
 		sound.toggle_music()
 		viewport.set_input_as_handled()
@@ -183,6 +223,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if code == KEY_F8 and not building.entered and not map.patrol.detected:
 			viewport.set_input_as_handled()
 			practice("stairs")
+			return
+		if code in [KEY_SPACE, KEY_E] and (fight.queued or fight.punch.busy()):
+			viewport.set_input_as_handled()
 			return
 		if building.handle(event, code):
 			viewport.set_input_as_handled()
@@ -255,6 +298,7 @@ func enter_map(id: StringName) -> void:
 		building.main = self
 		building.market = first_stores
 		add_child(building)
+		field.attach()
 		map.patrol.watch(_player.character)
 		_player.character.footstep.connect(map.footsteps.play_step)
 		map.footsteps.stepped.connect(_player_step)
@@ -271,7 +315,9 @@ func enter_map(id: StringName) -> void:
 
 ## 지금 맵의 시작점으로 돌아간다. 외형과 장비는 바꾸지 않는다
 func restart() -> void:
+	fight = preload("res://src/combat/brawl.gd").new()
 	sound.reset_world()
+	field.reset()
 	var character := _player.character
 	var start: Vector3 = map.start.global_position if map is ParkingLot else Vector3.ZERO
 	character.global_transform = Transform3D(Basis.IDENTITY, start)
@@ -337,6 +383,9 @@ func _update_objective() -> void:
 		_alert_hud.show_down(building.entered)
 	else:
 		var threats: Array[Dictionary] = map.patrol.threats()
+		for team in field.watch.squads:
+			if team.visible:
+				threats.append_array(team.threats())
 		for threat in threats:
 			threat.toward = _on_screen(threat.at - at)
 			# 방향을 표시해도 되는 군인만 경계도에 반영한다. 조준 직전에 다시 0이 되지 않는다.
@@ -357,6 +406,10 @@ func _on_screen(offset: Vector3) -> Vector2:
 
 ## 이 화면의 주인공이 맞았을 때만 화면이 반응한다. 몸의 움찔은 인물이 스스로 한다
 func _on_hurt(amount: float, direction: Vector3) -> void:
+	fight.cancel()
+	field.panel.close()
+	if is_instance_valid(field.guns):
+		field.guns.reloads.erase(_player.character)
 	if is_instance_valid(first_stores):
 		first_stores.searching = -1
 		first_stores.arcade.searching = -1

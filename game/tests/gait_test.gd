@@ -60,6 +60,77 @@ func _measure(speed: float, fast: bool) -> Dictionary:
 	}
 
 
+## 숨을 고를 때 발을 딛고 상체가 실제로 오르내리는지 뼈의 월드 방향으로 확인한다.
+func _recovery(id: String) -> void:
+	model.breath_load = 1.0
+	model.breath_phase = 0.0
+	for frame in 30:
+		model.animate(Vector3.ZERO, false, 0.0, DT)
+	model._apply(1.0)
+	var low := _joint("Neck")
+	var empty := low - _joint("Hips")
+	var foot := _joint("LeftFoot")
+	var shoulder := _joint("LeftArm")
+	model.breath_phase = 0.42
+	model.animate(Vector3.ZERO, false, 0.0, DT)
+	model._apply(1.0)
+	var high := _joint("Neck")
+	var full := high - _joint("Hips")
+	var stoop := rad_to_deg(atan2(-empty.z, empty.y))
+	var lift := rad_to_deg(atan2(-full.z, full.y))
+	var rise := _joint("LeftArm").y - shoulder.y
+	if id.ends_with("normal"):
+		print(id, " winded lean ", snapped(stoop, 0.1), " -> ", snapped(lift, 0.1), " shoulder lift ", snapped(rise, 0.001))
+	_check(stoop > 8.0 and stoop > lift + 2.0, id + " chest opens on inhale")
+	_check(high.y > low.y and rise > 0.01, id + " shoulders rise with chest")
+	_check(foot.distance_to(_joint("LeftFoot")) < 0.005, id + " feet stay planted")
+	model.stand_up()
+	_check(model.breath_load == 0.0, id + " reset breath")
+
+
+## 두 방향 모두 아픈 발의 접지 시간이 짧고, 회복 뒤 자세가 남지 않아야 한다.
+func _injury(id: String) -> void:
+	# 통증으로 굽힌 자세는 피격 직후의 일시적인 반동과 별도로 유지된다.
+	model.stand_up()
+	for frame in 40:
+		model.animate(Vector3.ZERO, false, 0.0, DT)
+	model._apply(1.0)
+	var head := _joint("Head")
+	var hand := _joint("LeftHand")
+	model.pain = 1.0
+	for frame in 40:
+		model.animate(Vector3.ZERO, false, 0.0, DT)
+	model._apply(1.0)
+	_check(_joint("Head").z < head.z - 0.025, id + " protective hunch")
+	_check(_joint("LeftHand").y > hand.y + 0.10, id + " bends elbow")
+	for hurt in 2:
+		model.stand_up()
+		model.pain = 0.7
+		model.limp = Vector2(0.82, 0) if hurt == 0 else Vector2(0, 0.82)
+		var planted := [0, 0]
+		var last_z := [0.0, 0.0]
+		var low := 1.0
+		for frame in 185:
+			model.animate(Vector3.FORWARD * 1.7, false, 0.0, DT)
+			if frame < 35:
+				continue
+			model._apply(1.0)
+			for side in 2:
+				var foot := _joint("LeftFoot" if side == 0 else "RightFoot")
+				low = minf(foot.y, low)
+				# 발뒤꿈치가 들리면 발목은 높아져도 앞꿈치는 땅에 닿는다.
+				# 전진한 거리만큼 발이 뒤로 밀려 세계 좌표에서 고정된 틱을 센다.
+				if absf(foot.z - last_z[side] - 1.7 * DT) < 0.002:
+					planted[side] += 1
+				last_z[side] = foot.z
+		if id.ends_with("normal"):
+			print(id, " injured leg ", hurt, " planted ticks ", planted)
+		_check(low > 0.0, id + " injured ankle above ground")
+		_check(planted[hurt] + 5 < planted[1 - hurt], id + " favors healthy side " + str(planted))
+	model.stand_up()
+	_check(model.pain == 0.0 and model.limp == Vector2.ZERO, id + " clears injury pose")
+
+
 func _run() -> void:
 	model = MODEL.instantiate()
 	root.add_child(model)
@@ -85,5 +156,7 @@ func _run() -> void:
 			model._apply(1.0)
 			var axis := _joint("Neck") - _joint("Hips")
 			_check(absf(rad_to_deg(atan2(-axis.z, axis.y))) < 10.0, id + " returns to rest")
+			_recovery(id)
+			_injury(id)
 	print("gait_test: ", "PASS" if failures == 0 else "FAIL", " 10 builds")
 	quit(0 if failures == 0 else 1)

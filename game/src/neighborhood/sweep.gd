@@ -2,6 +2,7 @@ extends "res://src/combat/gunfire.gd"
 ## 침투 시간은 세계에서 흐른다. 눈앞의 한 층에서만 병사와 탄도를 물리 공간에 둔다.
 
 const Cue := preload("res://src/audio/cue.gd")
+const Trauma := preload("res://src/combat/trauma.gd")
 const Landing := preload("res://src/neighborhood/landing.gd")
 const District := preload("res://src/neighborhood/district.gd")
 const Trail := preload("res://src/neighborhood/trail.gd")
@@ -157,6 +158,10 @@ func _place(guard: Guard, index: int, seconds: float, world: District) -> void:
 		guard.rotation.y = data.yaw
 		guard.restore_route(data.next, origin + data.back)
 		guard.marksman.gun.ammo = data.ammo
+		if data.has("injury"):
+			guard.trauma.restore(data.injury)
+			if guard.trauma.dead():
+				guard.position = data.fallen
 	elif trail.on_trail(current_floor):
 		guard.marksman.gun.ammo = trail.order.ammo if index == 0 else trail.order.support
 		guard.join_patrol(seconds)
@@ -189,6 +194,20 @@ func _remember() -> void:
 			"back": guard.return_point() - origin,
 			"ammo": guard.marksman.gun.ammo
 		}
+		_record_injury(_memory[slot], guard)
+
+
+## 낙오한 사망자는 분대의 새 층 좌표계로 옮기지 않는다.
+func _record_injury(data: Dictionary, guard: Guard) -> void:
+	if guard.trauma.hp < 100.0:
+		data.injury = guard.trauma.snapshot()
+	else:
+		data.erase("injury")
+	if guard.trauma.dead():
+		data.fallen = guard.position
+		data.pos = Vector3.ZERO
+		data.back = Vector3.ZERO
+		data.next = 0
 
 
 func snapshot(world: District) -> Dictionary:
@@ -268,6 +287,17 @@ static func _valid_crossing(data: Variant, world: District) -> bool:
 static func _valid_guard(data: Variant, route_size: int) -> bool:
 	if not data is Dictionary or not data.has_all(["pos", "yaw", "next", "back", "ammo"]):
 		return false
+	var paused: Variant = data.get("paused", 0.0)
+	if not paused is float or not (paused >= 0.0 and paused <= District.PERIOD):
+		return false
+	if data.has("injury"):
+		var injury := Trauma.new()
+		if not data.injury is Dictionary or not injury.restore(data.injury):
+			return false
+		if injury.dead():
+			var at: Variant = data.get("fallen")
+			if not at is Vector3 or not at.is_finite() or absf(at.x) > 7 or absf(at.z) > 24 or at.y < -0.1 or at.y > 16.1:
+				return false
 	for point in [data.pos, data.back]:
 		if (
 			not point is Vector3
@@ -291,6 +321,8 @@ static func _valid_guard(data: Variant, route_size: int) -> bool:
 func door_clear() -> bool:
 	if patrol != null:
 		for guard in patrol.guards:
+			if guard.trauma.down():
+				continue
 			var pos := guard.position - origin
 			if pos.x > 1.4 and pos.x < 3.5 and pos.z > -1.25 and pos.z < 0.79:
 				return false
@@ -316,7 +348,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var guard := patrol.guards[0]
 	# 보이지 않는 방 안은 알지 못한다. 열려 있는 문 앞에 도착했을 때 한 번만 조사한다.
-	if _opened and not _checked and guard.state == Guard.State.PATROL and guard.exposure <= 0.0:
+	if _opened and not _checked and not guard.trauma.down() and guard.state == Guard.State.PATROL and guard.exposure <= 0.0:
 		if guard.position.distance_to(origin + THRESHOLD) < 0.19:
 			guard.check_room(origin + INSIDE)
 			_checked = true
@@ -330,5 +362,5 @@ func _physics_process(delta: float) -> void:
 			_steps[i].play_step(
 				member.global_position, Character.RUN_RADIUS if member.speed > 2.5 else Character.WALK_RADIUS
 			)
-		member.get_node("SearchLight").visible = member.is_seen()
+		member.get_node("SearchLight").visible = not member.trauma.down() and member.is_seen()
 	_remember()

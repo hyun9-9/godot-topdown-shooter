@@ -4,6 +4,7 @@ const View := preload("res://src/neighborhood/indoor_view.gd")
 const Door := preload("res://src/neighborhood/street_door.gd")
 const Flight := preload("res://src/neighborhood/staircase.gd")
 const Market := preload("res://src/neighborhood/market.gd")
+const Aftermath := preload("res://src/combat/aftermath.gd")
 const BASE := Vector3(0, 0, -19.0)
 const STOREY := 3.20
 const FRONT := Vector3(0, 0, -14.55)
@@ -18,6 +19,7 @@ var _facade: MeshInstance3D
 var _preview := false
 var _cut_level := 1
 var _residents := {}
+var _visit_wave := 0
 var view := View.new(Rect2(-7, -23.5, 14, 9))
 var _street_mask := false
 var _zoom := 0.0
@@ -66,11 +68,6 @@ func _foreground(active: bool) -> void:
 	main.get_node("ObjectiveHud").visible = not active
 
 
-func _bleed(_amount: float, _dir: Vector3) -> void:
-	if entered:
-		district.life.bleeding = true
-
-
 func _build() -> void:
 	if not floors.is_empty():
 		return
@@ -95,13 +92,17 @@ func _build() -> void:
 
 func reset_world(world: District) -> void:
 	district = world
+	_clear_residents()
+	main.fight.cancel()
 	_zoom = 0.0
 	camera.distance = 18.0
+	# 103동에 들어가기 전에 다시 시작해도 이전 출혈과 1 미만의 손실을 넘기지 않는다.
+	_wound = 0.0
+	resident.bleeding = false
 	if entered:
 		entered = false
 		inside = false
 		_expanded = false
-		_wound = 0.0
 		_foreground(false)
 	sweep.leave()
 	sweep.restore({})
@@ -140,7 +141,7 @@ func toggle_gate() -> void:
 	for team in [sweep.patrol, main.map.patrol]:
 		if team != null:
 			for guard in team.guards:
-				if guard.global_position.distance_to(FRONT) < 0.85:
+				if not guard.trauma.down() and guard.global_position.distance_to(FRONT) < 0.85:
 					_combat.announce("문이 걸렸다.")
 					return
 	_build()
@@ -205,7 +206,7 @@ func _observe() -> void:
 			if is_instance_valid(actor):
 				actor.visible = view.sees(actor.global_position, 0.41)
 		if is_instance_valid(_visitor):
-			_visitor.visible = view.sees(_visitor.global_position)
+			_visitor.visible = _cut_level == 2 and view.sees(_visitor.global_position)
 		if sweep.patrol:
 			for guard in sweep.patrol.guards:
 				guard.visible = _visible_level(guard.global_position) and view.sees(guard.global_position)
@@ -274,28 +275,73 @@ func _act() -> void:
 		super()
 
 
+func _clear_residents() -> void:
+	for actor in _residents.values():
+		actor.queue_free()
+	_residents.clear()
+	_family.clear()
+	if is_instance_valid(_visitor):
+		_visitor.queue_free()
+	_visitor = null
+	_visit_wave = 0
+
+
+func _get_resident(id: int) -> Relative:
+	if not _residents.has(id):
+		var member := Relative.new()
+		add_child(member)
+		member.settle(_seat((id - 1) % 3), id)
+		member.hide()
+		_residents[id] = member
+	return _residents[id]
+
+
+## 2층을 벗어나도 같은 방문자가 회복을 이어간다.
+func _visitor_at_table() -> void:
+	var wave := district.arrivals.pending if district.arrivals.available(district) else 0
+	if is_instance_valid(_visitor) and _visitor.trauma.dead() and _visit_wave == district.attacks:
+		return
+	if _visit_wave == wave:
+		return
+	if is_instance_valid(_visitor):
+		_visitor.queue_free()
+	_visitor = null
+	if wave > 0:
+		_spawn_visitor(wave)
+	else:
+		_visit_wave = 0
+
+
+func _spawn_visitor(wave: int) -> void:
+	_visit_wave = wave
+	if wave > 0:
+		_visitor = Relative.new()
+		floors[1].add_child(_visitor)
+		_visitor.meet(Vector3(4.65, 0, -2.64), wave % 2 == 1)
+
+
 ## 가족은 층 노드에 종속되지 않는다. 같은 사람이 계단참을 지나갈 때도 리그를 유지한다.
 func _sync_family(delta: float, rebuild := false) -> void:
-	if is_instance_valid(_visitor) != (level == 2 and district.arrivals.available(district)):
-		_visitor_at_table()
-		rebuild = true
+	var previous := _visit_wave
+	_visitor_at_table()
+	rebuild = rebuild or previous != _visit_wave
+	if is_instance_valid(_visitor):
+		_visitor.wait_at_table(delta)
 	var present: Array[Node] = []
 	var alive: Dictionary = {}
 	var alarm := _until_attack() <= WARNING or district.raid_level() > 0
 	for i in range(district.people.size() - 1, -1, -1):
 		var kin := district.people[i]
-		if not kin.alive:
-			continue
 		var id: int = kin.owner
+		if not kin.alive:
+			# 현장에서 쓰러진 주민은 그 자리에 남고 대화·대피 대상에서만 빠진다.
+			if _residents.has(id) and _residents[id].trauma.dead():
+				alive[id] = true
+				_residents[id].wait_at_table(delta)
+			continue
 		alive[id] = true
 		var seat := (id - 1) % 3
-		if not _residents.has(id):
-			var member := Relative.new()
-			add_child(member)
-			member.settle(_seat(seat), id)
-			member.hide()
-			_residents[id] = member
-		var actor: Relative = _residents[id]
+		var actor := _get_resident(id)
 		actor.walk_home(district, alarm, delta, BASE, [0.0, -0.32, 0.32][seat])
 		if district.family_floor(kin) == level and present.size() < 3:
 			present.append(actor)
@@ -306,7 +352,7 @@ func _sync_family(delta: float, rebuild := false) -> void:
 	if rebuild or present != _family:
 		_family = present
 		var civilians := _family.duplicate()
-		if is_instance_valid(_visitor):
+		if level == 2 and is_instance_valid(_visitor):
 			civilians.append(_visitor)
 		sweep.set_family(civilians)
 
@@ -353,6 +399,22 @@ func _leave() -> void:
 func show_floor(target: int, at: Vector3) -> void:
 	_build()
 	_restore_rooms()
+	if _loaded.get("street", false):
+		if inside:
+			_leave()
+		begin_journey()
+		market.reset_world(district)
+		main.first_stores.district = district
+		main.difficulty = sweep.difficulty
+		level = 1
+		landing = floors[0]
+		_transition = 0
+		resident.position = at
+		resident.velocity = Vector3.ZERO
+		resident.reset_physics_interpolation()
+		camera.snap()
+		_reveal()
+		return
 	resident.position = floors[target - 1].position + at
 	resident.velocity = Vector3.ZERO
 	resident.reset_physics_interpolation()
@@ -385,11 +447,40 @@ func _climb() -> void:
 			_transition = 0
 
 
-func step(delta: float) -> void:
+##  손님은 카메라와 실내 가림만 갱신한다. 시간과 인물 상태는 방장이 보낸다.
+func remote_step() -> void:
 	var at := resident.position
+	var indoors := at.z < FRONT.z and at.z > -23.5 and absf(at.x) < 7.0
+	if indoors != inside:
+		inside = indoors
+		_foreground(inside)
+	level = clampi(roundi(at.y / STOREY) + 1,1,6)
+	landing = floors[level-1]
+	_reveal()
+	market.arcade.reveal(at)
+	if inside:
+		_selected = _near()
+
+
+func begin_journey() -> void:
+	if entered:
+		return
+	_build()
+	entered = true
+	landing = floors[0]
+	_restore_rooms()
+	resident.health.recovery_rate = 0.0
+
+
+func step(delta: float) -> void:
+	if not inside:
+		_sync_condition()
+	var at := resident.position
+	if not entered and at.z > 16.6:
+		begin_journey()
 	# 카메라의 방위는 유지하고 실내에서만 거리를 조금 좁힌다.
 	var near_inside := 1.0 if inside else 0.0
-	if market.indoors(at):
+	if market.indoors(at) or main.field.sheltered(at):
 		near_inside = 1.0
 	_zoom = move_toward(_zoom, near_inside, delta * 1.32)
 	camera.distance = lerpf(18.0, 14.5, smoothstep(0.0, 1.0, _zoom))
@@ -408,6 +499,9 @@ func step(delta: float) -> void:
 			_outside(delta)
 			_sync_family(delta)
 			sweep.follow(district, level, landing)
+		elif district.life.bleeding:
+			# 첫 진입 전에는 세계 시계와 욕구를 멈춰 두고 출혈만 같은 속도로 진행한다.
+			_drain(District.BLEED_LOSS * delta)
 	_reveal()
 	_observe()
 
@@ -435,15 +529,15 @@ func _threats() -> void:
 
 func _outside(delta: float) -> void:
 	var before := district.attacks
-	var outdoors := not market.indoors(resident.position)
-	_wound += district.advance(delta, outdoors, resident.state == Character.State.RUN)
+	var outdoors: bool = not main.field.indoors(resident.position)
+	var weather = main.field.weather
+	var loss := district.advance(delta, outdoors, resident.state == Character.State.RUN, district.kit.chill(weather.rain,weather.wind))
+	if not outdoors and not district.life.bleeding and resident.velocity.length_squared()<.02 and resident.crouched:
+		district.life.fatigue=maxf(0,district.life.fatigue-delta*.009)
 	if before != district.attacks:
 		_combat.announce(district.history.back())
 		_restore_rooms()
-	if _wound >= 1.0:
-		var damage := floorf(_wound)
-		_wound -= damage
-		resident.health.apply(damage, Vector3.FORWARD, false)
+	_drain(loss)
 	_street_hint.position.y = 22
 	var h := district.life
 	var text := "출혈   " if h.bleeding else ""
@@ -455,7 +549,7 @@ func _outside(delta: float) -> void:
 		text += "103동 수색 중"
 	if _expanded:
 		text += (
-			"\n1 통조림 %d    2 식수 %d    3 붕대 %d    부품 %d\n체력 %d   체온 %d   허기 %d   갈증 %d   피로 %d\n103동에서 K 저장"
+			"\n1 통조림 %d    2 식수 %d    3 붕대 %d    부품 %d\n체력 %d   체온 %d   허기 %d   갈증 %d   피로 %d   통증 %d\nK 저장"
 			% [
 				h.food,
 				h.water,
@@ -465,7 +559,8 @@ func _outside(delta: float) -> void:
 				h.warmth * 100,
 				h.hunger * 100,
 				h.thirst * 100,
-				h.fatigue * 100
+				h.fatigue * 100,
+				resident.pain * 100
 			]
 		)
 	_street_hint.text = "" if h.dead else text
@@ -473,7 +568,13 @@ func _outside(delta: float) -> void:
 
 
 func _died(_way: Vector3) -> void:
+	resident.bleeding = false
+	if main.field.shared.client():
+		return
 	if not entered:
+		# 첫 진입 전 죽음은 세계에 기록하지 않으므로 다음 인물에게 상처도 남기지 않는다.
+		district.life.bleeding = false
+		_wound = 0.0
 		return
 	var at := resident.global_position
 	var place := 0
@@ -493,16 +594,46 @@ func _died(_way: Vector3) -> void:
 	_street_hint.text = ""
 
 
+func _combat_snapshot() -> Dictionary:
+	return Aftermath.snapshot(self)
+
+
+func _apply_slot() -> void:
+	var state: Dictionary = _loaded.get("combat", {})
+	_clear_residents()
+	super()
+	Aftermath.restore(self, state)
+	main.field.guns.clear()
+	main.field.sync_gear()
+
+
+func _save_location() -> Dictionary:
+	if not inside:
+		return {"level": 1, "position": resident.position, "street": true}
+	return super()
+
+
 func _save() -> void:
-	if _on_stairs() or absf(_local().y) > 0.1:
+	if inside and (_on_stairs() or absf(_local().y) > 0.1):
 		_say("계단을 벗어나 저장하자.")
 		return
+	# 저장본은 방을 닫은 뒤의 상태다. 현 세션의 손님 장비는 계속 각자의 가방에 둔다.
+	var current := district.depot
+	if main.room.hosting():
+		district.depot = current.duplicate()
+		for id in main.field.shared.guests:
+			main.field.shared.remember(id)
 	super()
+	district.depot = current
 
 
 func handle(event: InputEventKey, code: Key) -> bool:
 	if not entered:
-		return false
+		# 첫 진입 전에는 붕대만 받고 나머지 키는 본편 조작에 그대로 넘긴다.
+		if code != KEY_3 or not resident.health.is_alive() or main.map.patrol.checkpoint.is_active():
+			return false
+		_combat.announce(_use("bandage"))
+		return true
 	if district.life.dead:
 		super._unhandled_key_input(event)
 		return true
@@ -521,9 +652,16 @@ func handle(event: InputEventKey, code: Key) -> bool:
 		_expanded = not _expanded
 		Cue.play(self,&"ui/click",null,-15.0)
 	elif code in [KEY_K, KEY_L]:
-		_combat.announce("저장과 불러오기는 103동 안에서")
+		if main.map.patrol.detected:
+			_combat.announce("추격을 벗어난 뒤 시도하자.")
+		elif code == KEY_K:
+			_save()
+			_combat.announce(_message)
+		else:
+			_load_game()
+			_combat.announce(_message)
 	elif code in [KEY_1, KEY_2, KEY_3] and not main.map.patrol.checkpoint.is_active():
-		_combat.announce(district.use(District.SUPPLIES[code - KEY_1]))
+		_combat.announce(_use(District.SUPPLIES[code - KEY_1]))
 	else:
 		return false
 	return true

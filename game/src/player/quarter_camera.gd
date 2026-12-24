@@ -30,6 +30,7 @@ const LEAD_SPEED := 3.5
 
 ## 끄면 흔들리지 않는다. 피격은 몸동작과 화면 표시로 알 수 있다
 var shake_enabled := true
+var punch_zoom := 0.0
 ## 자세에 맞춘 추적을 쓰는 맵인지. main.gd가 맵을 열 때 정한다
 var adaptive := false
 ## 비교용 스위치. 웅크렸을 때의 고정 영역과 달릴 때의 앞서 보기를 따로 끌 수 있다
@@ -55,6 +56,7 @@ func _physics_process(delta: float) -> void:
 	var gap := _goal() + _lead - _focus
 	_focus += (gap - _held(gap)) * (1.0 - exp(-follow_rate * delta))
 	_jolt_time += delta
+	punch_zoom *= exp(-14.0 * delta)
 	_place()
 
 
@@ -131,7 +133,7 @@ func _meters_per_pixel() -> float:
 
 
 func _place() -> void:
-	global_position = _focus + global_basis.z * distance
+	global_position = _focus + global_basis.z * distance * (1.0 - (punch_zoom if shake_enabled else 0.0))
 	if _jolt_time < 0.5:
 		# 카메라가 인물을 밀린 쪽으로 보이게 하려면 반대로 움직인다
 		global_position -= _jolt * exp(-JOLT_DECAY * _jolt_time) * cos(JOLT_RATE * _jolt_time)

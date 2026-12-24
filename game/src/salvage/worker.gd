@@ -57,6 +57,14 @@ const BLOCKED_LIMIT := 0.8
 const CROUCH_RATE := 3.5
 ## 달아나는 동안 이미 가려졌는지 확인하는 간격 (초)
 const COVER_CHECK_TIME := 0.15
+## 쓰러지거나 일어나는 시간, 맞고 움찔하는 시간 (초)과 그 각도 (rad)
+const FALL_TIME := 0.4
+const FLINCH_TIME := 0.25
+const FLINCH_ANGLE := 0.14
+## 맞고 밀려나는 거리 (m)와 속도 (m/s), 누운 등이 바닥에 묻히지 않게 띄우는 높이 (m)
+const RECOIL := 0.25
+const RECOIL_SPEED := 2.5
+const LIE_HEIGHT := 0.18
 
 ## 외형. 앞이 +Z인 뼈대 장면이다
 var outfit: PackedScene
@@ -93,7 +101,14 @@ var home := Vector3.INF
 var home_yaw := 0.0
 ## 웅크린 정도 (0~1)
 var crouch := 0.0
+## 맨손에 맞은 충격과 의식
+var trauma := preload("res://src/combat/trauma.gd").new()
 
+## 쓰러진 정도와 움찔한 정도 (0~1), 아직 밀려날 거리
+var _fall := 0.0
+var _upright := Basis.IDENTITY
+var _flinch := 0.0
+var _recoil := Vector3.ZERO
 ## 지금 일하는 곳, 걷는 중이면 가고 있는 곳
 var _stop := 0
 ## 숨을 곳까지 남은 지점들과, 돌아갈 때 거꾸로 밟을 지점들
@@ -115,6 +130,8 @@ func _ready() -> void:
 	# 순찰병처럼 인물이 움직인 다음, 카메라보다 먼저 움직인다
 	process_physics_priority = 5
 	_model.setup(outfit)
+	# 원본의 +Z 방향 보정과 키 배율은 쓰러지고 일어난 뒤에도 유지한다.
+	_upright = _model.basis
 	reset()
 
 
@@ -126,6 +143,10 @@ func reset() -> void:
 	speed = 0.0
 	carrying = false
 	_calm_down()
+	trauma.reset()
+	_fall = 0.0
+	_flinch = 0.0
+	_recoil = Vector3.ZERO
 	crouch = 0.0
 	_begin_task()
 	elapsed = head_start
@@ -136,22 +157,39 @@ func reset() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if reaction != Reaction.NONE:
+	trauma.tick(delta)
+	var down: bool = trauma.down()
+	if down:
+		_lie()
+	_fall = move_toward(_fall, 1.0 if down else 0.0, delta / FALL_TIME)
+	_flinch = move_toward(_flinch, 0.0, delta / FLINCH_TIME)
+	var push := _recoil.limit_length(RECOIL_SPEED * delta)
+	position += push
+	_recoil -= push
+	if down or _fall > 0.0:
+		speed = 0.0
+	elif reaction != Reaction.NONE:
 		_react(delta)
 	elif task == Task.WALK:
 		_walk(delta)
 	else:
 		_work(delta)
 	crouch = move_toward(crouch, _crouch_goal(), CROUCH_RATE * delta)
-	_model.animate(delta, speed, task, elapsed, duration, carrying, reaction != Reaction.NONE, crouch)
+	if _fall < 1.0:
+		_model.animate(delta, speed, task, elapsed, duration, carrying, reaction != Reaction.NONE, crouch)
 	_align_with_pavement()
 	# 순찰병과 같은 기준으로, 담장이나 차 너머에 있으면 상자까지 함께 숨긴다
 	_model.visible = _target_sees_me()
 
 
 ## 주차장 서쪽 보도는 평평한 충돌 바닥보다 18mm 높다. 경계석 한 걸음에 걸쳐 표시만 맞춘다.
+## 쓰러질 때는 발을 축으로 뒤로 눕힌다
 func _align_with_pavement() -> void:
-	_model.position.y = 0.018 * smoothstep(12.32, 12.81, -position.x)
+	_model.position.y = 0.018 * smoothstep(12.32, 12.81, -position.x) + LIE_HEIGHT * _fall * _fall
+	if _fall > 0.0:
+		_model.basis = Basis(Vector3.UP.cross(trauma.fall_direction), PI * 0.5 * _fall * _fall) * _upright
+	else:
+		_model.basis = Basis(Vector3.RIGHT, FLINCH_ANGLE * _flinch) * _upright
 
 
 func _walk(delta: float) -> void:
@@ -194,8 +232,46 @@ func _work(delta: float) -> void:
 ## 들리는 거리에서 총이 발사됐다. 수평 거리는 crew.gd가 확인한다.
 ## 하던 일은 task와 elapsed, carrying을 그대로 둔 채 멈춘다
 func hear_shot(shooter: Node3D) -> void:
+	if not trauma.down():
+		_alarm(shooter, _sees(shooter))
+
+
+## 맨손 폭행의 피해자(direct)이거나 이를 본 목격자다. 등 뒤에서 맞아도 때린 사람을 안다
+func assaulted(who: Node3D, direct: bool, power := 0.0, lethal := false) -> void:
+	var was_down: bool = trauma.down()
+	if direct:
+		trauma.hit(false, power, lethal)
+	if was_down or not is_instance_valid(who):
+		return
+	_alarm(who, true)
+	if not direct:
+		return
+	_flinch = 1.0
+	if reaction != Reaction.ALERT:
+		_decide_in = REACT_TIME
+	var away := (global_position - who.global_position) * Vector3(1, 0, 1)
+	away = away.normalized() * RECOIL if away.length() > 0.01 else global_basis.z * RECOIL
+	if not trauma.down() and walkways != null and _leg_open(position, position + away):
+		_trail.append(position)
+		_recoil = away
+
+
+## 쓰러진 동안 하던 반응을 거둔다. 깨어나 일어서면 ALERT에서 숨을 곳부터 다시 정한다
+func _lie() -> void:
+	if reaction == Reaction.NONE:
+		# 맞은 적 없이 쓰러져 있으면 밖에서 되살린 상태라 곧바로 눕힌다
+		home = position
+		home_yaw = rotation.y
+		_fall = 1.0
+	reaction = Reaction.ALERT
 	quiet = 0.0
-	var seen := _sees(shooter)
+	shelter = Vector3.INF
+	_path.clear()
+	_decide_in = REACT_TIME + REACT_STAGGER * order
+
+
+func _alarm(shooter: Node3D, seen: bool) -> void:
+	quiet = 0.0
 	if reaction == Reaction.NONE or reaction == Reaction.RETURN:
 		if reaction == Reaction.NONE:
 			home = position
@@ -251,7 +327,13 @@ func _react(delta: float) -> void:
 			_go_back(delta)
 
 
+func duck_amount() -> float:
+	return crouch
+
+
 func _crouch_goal() -> float:
+	if trauma.down():
+		return 0.0
 	match reaction:
 		Reaction.ALERT:
 			return 0.45
@@ -499,5 +581,8 @@ func _target_sees_me() -> bool:
 	# 웅크린 작업자의 서 있을 때 머리 높이로 검사하면 차 뒤에서도 몸과 상자가 드러난다.
 	var head := lerpf(Sight.EYE_HEIGHT, CROUCHED_EYE_HEIGHT, crouch)
 	var chest := lerpf(1.1, CROUCHED_HEIGHT * 0.66, crouch)
-	return Sight.is_clear(space, from, global_position + Vector3.UP * head) \
-			or Sight.is_clear(space, from, global_position + Vector3.UP * chest)
+	# 누우면 머리와 가슴도 모델을 따라 바닥 가까이로 옮겨 잰다
+	var base := global_position + Vector3.UP * LIE_HEIGHT * _fall * _fall
+	var up := _model.global_basis.y.normalized()
+	return Sight.is_clear(space, from, base + up * head) \
+			or Sight.is_clear(space, from, base + up * chest)

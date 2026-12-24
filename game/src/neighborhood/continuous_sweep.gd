@@ -40,6 +40,12 @@ func _begin() -> void:
 	for i in patrol.guards.size():
 		var member := patrol.guards[i]
 		var slot: Dictionary = _journey.units[i]
+		if slot.has("injury"):
+			member.trauma.restore(slot.injury)
+		if member.trauma.dead():
+			member.position = slot.fallen
+			_paths.append(PackedVector3Array())
+			continue
 		member.position = origin + slot.pos
 		member.rotation.y = slot.yaw
 		member.marksman.gun.ammo = slot.ammo
@@ -53,8 +59,20 @@ func _walk(world: District) -> void:
 	_last_tick = world.clock
 	var arrived := true
 	for i in _paths.size():
-		var distance := maxf(0.0, world.clock - _journey.started - i * INTERVAL) * PACE
+		var member := patrol.guards[i]
+		var slot: Dictionary = _journey.units[i]
+		if member.trauma.dead():
+			continue
+		var elapsed: float = world.clock - _journey.started - i * INTERVAL
+		if member.trauma.down():
+			# 0초 틱(불러오기)에서도 같은 계단 위치를 복원한다.
+			slot.paused = slot.get("paused", 0.0) + minf(delta, maxf(0.0, elapsed))
+			arrived = false
+		var distance := maxf(0.0, elapsed - slot.get("paused", 0.0)) * PACE
 		var path := _paths[i]
+		if member.trauma.down():
+			member.position = Route.sample(path, distance)
+			continue
 		if distance < Route.length_of(path):
 			arrived = false
 		patrol.guards[i].walk_stairs(Route.sample(path, distance), delta)
@@ -71,6 +89,8 @@ func _walk(world: District) -> void:
 	_journey.clear()
 	_paths.clear()
 	for i in patrol.guards.size():
+		if patrol.guards[i].trauma.dead():
+			continue
 		var route: Array = (Patrol.LANDING_ROUTE if i == 0 else Patrol.COVER_UPPER).duplicate(true)
 		if down:
 			for mark in route:
@@ -95,6 +115,8 @@ func follow(world: District, _level: int, _room: Landing) -> void:
 		_journey = _resume
 		_resume = {}
 		_begin()
+		# 불러오기 직전까지의 기절 시간은 이미 각 대원의 paused에 들어 있다.
+		_last_tick = world.clock
 		_walk(world)
 		for guard in patrol.guards:
 			guard.reset_physics_interpolation()
@@ -118,6 +140,8 @@ func _remember() -> void:
 func snapshot(world: District) -> Dictionary:
 	if _journey.is_empty():
 		return super(world)
+	for i in patrol.guards.size():
+		_record_injury(_journey.units[i], patrol.guards[i])
 	return {"crossing": _journey.duplicate(true), "trail": trail.order.duplicate()}
 
 

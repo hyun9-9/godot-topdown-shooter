@@ -23,11 +23,15 @@ const HINTS := {
 	"Shift": "달리기",
 	"왼쪽 Alt": "전력질주",
 	"Ctrl": "웅크리기",
-	"Space": "근접 밀치기",
+	"좌클릭": "공격 · 사격",
+	"I  /  H": "가방  /  투척",
+	"M  /  F5  /  F11": "지도  /  세력  /  LAN",
+	"Space": "밀치기 · 밟기",
 	"손바닥": "멈춰서 대기",
 	"E": "문 · 수색",
-	"L": "발각 전 이어하기",
-	"R": "다시 시작",
+	"3": "붕대 사용 (약국에서 획득)",
+	"K  /  L": "저장  /  불러오기",
+	"R": "장전 · 재시작",
 	"Tab": "장비 선택",
 	"F1": "도움말 닫기",
 	"F2": "",
@@ -99,6 +103,7 @@ func _update_labels() -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if get_parent().get("field") != null and get_parent().field.panel.active(): return
 	if not event is InputEventKey or not event.pressed or event.echo or event.alt_pressed:
 		return
 	match event.keycode:

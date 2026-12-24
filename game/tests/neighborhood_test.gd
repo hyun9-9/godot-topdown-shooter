@@ -128,7 +128,10 @@ func _play() -> void:
 	_key(KEY_E)
 	_check(world.life.food == 1 and world.life.bandage == 1 and world.rooms[3].taken, "shelf empties once")
 	await _walk(HALL)
+	_block.resident.pain = 0.85
+	_block.resident.limp = 0.60
 	await _use_at(Vector3(1.52, 0, -2.2), "sleep")
+	_check(_block.resident.pain == 0 and _block.resident.limp == 0, "sleep advances injury recovery")
 	_check(world.clock > 60.0 and _block.resident.health.current == 81.0, "sleep costs time and heals")
 	_key(KEY_1)
 	_key(KEY_2)

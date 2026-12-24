@@ -38,6 +38,8 @@ godot --path lab res://scenes/parking_preview.tscn
 
 ## 소총 발사와 피격 효과
 
+본편에서 만든 손 장비와 폭발·접촉 효과는 이관 방향이 다르다. 아래 전투 이관 명령이 `game/src/character/held.gd`, `game/src/combat/blast.gd`, `game/src/combat/contacts.gd`와 각 UID를 `lab/assets/combat/`에 복사한다. 검사 모드에서는 양쪽 파일의 SHA-256을 비교한다. 장비 착용과 실제 피해 판정은 본편에서 검사한다.
+
 기존 순찰병의 총열 끝과 양손 보정은 위의 순찰병 절차로 이관한다. 아래 명령은 실험실 `scenes/player.tscn`의 총구, 탄피·탄창·탄착 장면을 `assets/combat/` 아래 독립 장면 4개로 굽는다. 게임에는 이 장면과 공용 효과 스크립트, 셰이더, `assets/audio/pack/`에서 고른 전투음 42개와 콘크리트 걷기·달리기 각 5개, 해당 WAV의 가져오기 설정을 복사한다.
 
 실험실에서 `run_sound_test.bat`를 열면 COMBAT 항목에서 주차장에 쓰는 `shot`(기존 총성), `raise`(장비), `pass`(근접 통과), `brass`(탄피)를 들을 수 있다. `report`(잔향을 더한 총성)와 `casing`(기존 탄피)도 비교할 수 있다. 새 음원을 추가할 때는 먼저 실험실에서 가져오기를 실행해 WAV의 UID를 만든다.
@@ -105,6 +107,10 @@ godot --headless --path game --fixed-fps 60 --script res://tests/wardrobe_test.g
 - 실험실에서는 Base·Trooper 남녀의 F2, 게임에서는 F2·F3·F4와 Tab으로 확인한다. 소매와 장갑, 허리와 벨트, 무릎과 부츠를 확인한다.
 
 ## 소리
+
+주먹과 밟기 각 4종, 휘두름·파이프·칼 각 3종은 `lab/assets/audio/pack/melee/`, 폭발은 `lab/assets/audio/pack/combat/blast/`에 있다. 현재 동기화 대상은 WAV 271개, 오디오 관리자와 버스다. [명중과 헛치기 비교](../../docs/design/impact-motion.md)를 함께 확인한다.
+
+비와 처마, 천둥, 문 걸쇠와 가방·옷감·공구, 파이프와 칼의 음원 18개는 `python3 lab/tools/make_field_sounds.py`로 다시 만들 수 있다. NumPy와 SciPy를 사용한다. 실험실 가져오기 후 `python3 tools/resource_export/audio_sync.py`, 본편 가져오기, 같은 명령에 `--check`를 붙인 검사 순으로 진행한다.
 
 원본은 `lab/assets/audio/` 아래의 WAV, `lab/scripts/audio/audio_manager.gd`, `lab/default_bus_layout.tres`다. [사운드 이관 기록](../../docs/decisions/0020-material-audio.md)에서 재질별 파일과 검수 경로를 확인한다. 아래 명령은 저장소 루트에서 실행한다.
 

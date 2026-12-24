@@ -104,6 +104,7 @@ func _start() -> void:
 		sweep.shove.cooldown = arrival.get("cooldown", 0.0)
 		resident.limp = arrival.get("limp", 0.0)
 		resident.limp_side = arrival.get("limp_side", 0.0)
+		resident.pain = arrival.get("pain", 0.0)
 		_dress(resident.get_node("Model"), arrival)
 	elif continuing:
 		_reborn_clothes()
@@ -127,7 +128,8 @@ func appearance() -> Dictionary:
 		"build": model.current_build,
 		"worn": model.wardrobe.worn.duplicate(),
 		"limp": resident.limp,
-		"limp_side": resident.limp_side
+		"limp_side": resident.limp_side,
+		"pain": resident.pain
 	}
 
 
@@ -205,6 +207,8 @@ func _sync_family(delta: float, rebuild := false) -> void:
 			civilians.append(_visitor)
 		sweep.set_family(civilians)
 	var alarm := _until_attack() <= WARNING or district.raid_level() > 0
+	if is_instance_valid(_visitor):
+		_visitor.wait_at_table(delta)
 	for figure: Relative in _family:
 		figure.sync(district, alarm, 0.0 if rebuild else delta)
 
@@ -229,6 +233,7 @@ func _near() -> String:
 		and not district.family_moving(kin)
 		and district.family_floor(kin) == level
 		and not _family.is_empty()
+		and _family[0].can_talk()
 		and resident.global_position.distance_to(_family[0].global_position) < 1.3
 	):
 		return "kin"
@@ -243,7 +248,7 @@ func _near() -> String:
 				return "sleep"
 			if pos.distance_to(CUPBOARD) < 1.48:
 				return "search"
-			if level == 2 and district.arrivals.available(district) and pos.distance_to(TABLE) < 1.65:
+			if level == 2 and is_instance_valid(_visitor) and _visitor.can_talk() and pos.distance_to(TABLE) < 1.65:
 				return "visitor"
 			if level in [1, 3] and pos.distance_to(TABLE) < 1.50:
 				return "note" if level == 3 else "council"
@@ -261,13 +266,9 @@ func _visitor_at_table() -> void:
 	_visitor = null
 	if level != 2 or not district.arrivals.available(district):
 		return
-	_visitor = Rig.instantiate()
+	_visitor = Relative.new()
 	landing.add_child(_visitor)
-	_visitor.position = Vector3(4.65, 0, -2.64)
-	_visitor.rotation.y = 2.10
-	_visitor.set_appearance("male" if district.attacks % 2 == 0 else "female", "slim")
-	_visitor.wardrobe.parts.top.material_override.set_shader_parameter("tint", Color("3d6899"))
-	_visitor.animate(Vector3.ZERO, false, 0.0, 0.1)
+	_visitor.meet(Vector3(4.65, 0, -2.64), district.attacks % 2 == 1)
 
 
 func _act() -> void:
@@ -327,8 +328,13 @@ func _act() -> void:
 				return
 			district.life.fatigue = maxf(0.0, district.life.fatigue - 0.55 * rest / 60.0)
 			resident.health.current = minf(100.0, resident.health.current + 15.0 * rest / 60.0)
+			if rest >= 12.0:
+				resident.restore_stamina()
 			_say("잠시 눈을 붙였다." if rest >= 60.0 else "경보에 잠이 깼다.")
 			_advance(rest)
+			# 건너뛴 시간만큼 부상도 쉬게 한다. 자는 동안 굶어 숨졌다면 건드리지 않는다.
+			if resident.health.is_alive():
+				resident.rest_injury(rest)
 
 
 func _until_attack() -> float:
@@ -341,9 +347,16 @@ func _screen(direction: Vector3) -> Vector2:
 
 
 func _hurt(damage: float, direction: Vector3) -> void:
-	district.life.bleeding = true
+	_bleed(damage, direction)
 	_combat.show_hit(_screen(-direction))
 	camera.jolt(direction, clampf(damage / 30.0, 0.4, 1.0))
+
+
+## 직접 맞은 순간에만 출혈을 시작한다. 출혈로 깎이는 체력은 hurt를 내지 않아 다시 들어오지 않는다.
+func _bleed(_damage: float, _direction: Vector3) -> void:
+	if resident.health.is_alive():
+		district.life.bleeding = true
+	_sync_condition()
 
 
 func _passed_by(at: Vector3, distance: float) -> void:
@@ -367,19 +380,41 @@ func _threats() -> void:
 func _advance(seconds: float) -> void:
 	var previous := district.attacks
 	var was_empty: bool = district.rooms.has(level) and district.rooms[level].taken
-	_wound += district.advance(seconds, level == Landing.ROOF, resident.state == Character.State.RUN)
+	var loss := district.advance(seconds, level == Landing.ROOF, resident.state == Character.State.RUN)
 	if previous != district.attacks:
 		_say(district.history.back())
 		if was_empty and not district.rooms[level].taken:
 			landing.restock()
 		_show_people()
+	_drain(loss)
+
+
+## 실내, 거리와 첫 진입 전의 손실을 한곳에 쌓고, 1이 찰 때마다 정수만큼만 체력을 깎는다.
+func _drain(loss: float) -> void:
+	_wound += loss
 	if _wound >= 1.0:
 		var damage := floorf(_wound)
 		_wound -= damage
 		resident.health.apply(damage, Vector3.FORWARD, false)
 
 
+func _sync_condition() -> void:
+	# 장기 생존 지표는 동네에, 짧은 운동과 회복 판정은 각 인물에 둔다.
+	resident.fatigue = district.life.fatigue
+	resident.thirst = district.life.thirst
+	# 출혈은 동네 기록을 그대로 비춘다. 숨진 인물에게는 다시 켜지 않는다.
+	resident.bleeding = district.life.bleeding and not district.life.dead and resident.health.is_alive()
+
+
+## 모든 장소에서 함께 쓰는 소지품 사용. 지혈은 출혈만 멈추고 체력, 통증과 절뚝임은 그대로 둔다.
+func _use(item: String) -> String:
+	var message := district.use(item)
+	_sync_condition()
+	return message
+
+
 func _physics_process(delta: float) -> void:
+	_sync_condition()
 	if not district.life.dead:
 		_advance(delta)
 	_sync_family(delta)
@@ -389,6 +424,7 @@ func _physics_process(delta: float) -> void:
 
 func _died(_way: Vector3) -> void:
 	district.die(level, _local())
+	resident.bleeding = false
 	var body: Dictionary = district.bodies.back()
 	body.sex = resident.get_node("Model").current_sex
 	body.build = resident.get_node("Model").current_build
@@ -436,8 +472,8 @@ func _process(delta: float) -> void:
 		_guide.scale = Vector2.ONE * clampf((get_viewport().get_visible_rect().size.y - 150.0) / 338.0, 0.38, 1.0)
 		_guide.text = (
 			(
-				"301호 식탁   가족 소식\n101호 식탁   주민 회의\n옥상 무전기   협상\n\n"
-				+ "체력  %d    허기  %d    갈증  %d\n피로  %d    체온  %d\n\n"
+				"좌클릭   공격    Space   밀치기·밟기\nI  가방    R  장전    H  투척    M  지도    F5  세력\n301호 식탁   가족 소식\n101호 식탁   주민 회의\n옥상 무전기   협상\n\n"
+				+ "체력  %d    허기  %d    갈증  %d\n피로  %d    통증  %d    체온  %d\n\n"
 				+ "1   통조림  %d    2   식수  %d    3   붕대  %d\n\n"
 				+ "자치회  %d명    비축  %d    방어선  %d/3\n방위대  %s    구청  %s\n\n"
 				+ "K  저장     L  불러오기     F1  닫기"
@@ -447,6 +483,7 @@ func _process(delta: float) -> void:
 				h.hunger * 100,
 				h.thirst * 100,
 				h.fatigue * 100,
+				resident.pain * 100,
 				h.warmth * 100,
 				h.food,
 				h.water,
@@ -501,7 +538,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif code in [KEY_1, KEY_2, KEY_3]:
 		var item:String=District.SUPPLIES[code-KEY_1]
 		var before:int=district.life[item]
-		_say(district.use(item))
+		_say(_use(item))
 		Cue.play(self,&"ui/confirm" if district.life[item]<before else &"ui/cancel",null,-14.0)
 	elif code in [KEY_4, KEY_5, KEY_6, KEY_7] and _near() == "radio":
 		_say(district.negotiate("방위대" if code < KEY_6 else "구청", code in [KEY_5, KEY_7]))
@@ -518,6 +555,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	viewport.set_input_as_handled()
 
 
+## 독립 층 연습 장면에는 거리 인물이 없다.
+func _combat_snapshot() -> Dictionary:
+	return {}
+
+
+func _valid_combat(data: Variant, _world: District) -> bool:
+	return preload("res://src/combat/aftermath.gd").valid(data, _world)
+
+
+func _save_location() -> Dictionary:
+	return {"level": level, "position": _local()}
+
+
 func _save() -> void:
 	var temp := save_path + ".tmp"
 	var file := FileAccess.open(temp, FileAccess.WRITE)
@@ -525,18 +575,27 @@ func _save() -> void:
 		_say("저장 실패")
 		return
 	var model := resident.get_node("Model")
+	var location := _save_location()
 	var ok := file.store_var(
 		{
 			"district": district.snapshot(),
+			"combat": _combat_snapshot(),
 			"sweep": sweep.snapshot(district),
 			"difficulty": sweep.difficulty,
-			"level": level,
-			"position": _local(),
+			"level": location.level,
+			"position": location.position,
+			"street": location.get("street", false),
 			"hp": resident.health.current,
 			"wound": _wound,
 			"cooldown": sweep.shove.cooldown,
+			"stamina": resident.stamina,
+			"recovery_wait": resident.recovery_wait(),
+			"exhausted": resident.exhausted,
+			"breath_load": resident.breath_load,
+			"breath_phase": resident.breath_phase,
 			"limp": resident.limp,
 			"limp_side": resident.limp_side,
+			"pain": resident.pain,
 			"sex": model.current_sex,
 			"build": model.current_build,
 			"worn": model.wardrobe.worn
@@ -566,7 +625,15 @@ func _valid_slot(data: Dictionary) -> bool:
 	if not data.position is Vector3 or not data.position.is_finite():
 		return false
 	var pos: Vector3 = data.position
-	if absf(pos.x) > 6.8 or absf(pos.z) > 4.4 or absf(pos.y) > 0.5:
+	if not data.get("street", false) is bool:
+		return false
+	if data.get("street", false):
+		var east := Rect2(41,17,240,141).has_point(Vector2(pos.x,pos.z))
+		if data.level != 1 or absf(pos.y) > (18.0 if east else 0.5) or not has_method("at_gate"):
+			return false
+		if not (east or Rect2(-19.1,-14.65,38.2,31.65).has_point(Vector2(pos.x,pos.z)) or Rect2(-41,16.4,82,141.6).has_point(Vector2(pos.x,pos.z)) or Rect2(-26,-12,10,24).has_point(Vector2(pos.x,pos.z))):
+			return false
+	elif absf(pos.x) > 6.8 or absf(pos.z) > 4.4 or absf(pos.y) > 0.5:
 		return false
 	if not data.hp is float or not (data.hp > 0.0 and data.hp <= 100.0):
 		return false
@@ -575,7 +642,13 @@ func _valid_slot(data: Dictionary) -> bool:
 	var rest: Variant = data.get("cooldown", 0.0)
 	if not rest is float or not is_finite(rest) or rest < 0 or rest > preload("res://src/combat/shove.gd").INTERVAL:
 		return false
-	for field in ["limp", "limp_side"]:
+	var wait: Variant = data.get("recovery_wait", 0.0)
+	if not wait is float or not (wait >= 0.0 and wait <= Character.RECOVERY_DELAY):
+		return false
+	if not data.get("exhausted", false) is bool:
+		return false
+	# 통증처럼 이전 저장본에 없는 값은 통과시킨다.
+	for field in ["limp", "limp_side", "pain", "stamina", "breath_load", "breath_phase"]:
 		var value: Variant = data.get(field, 0.0)
 		if (
 			not value is float
@@ -622,6 +695,8 @@ func read_slot() -> bool:
 	var restored := District.new()
 	if not data is Dictionary or not _valid_slot(data) or not restored.restore(data.district) or restored.life.dead:
 		return false
+	if not _valid_combat(data.get("combat", {}), restored):
+		return false
 	var saved_sweep: Variant = data.get("sweep", {})
 	if not saved_sweep is Dictionary or not Sweep.valid(saved_sweep, restored):
 		return false
@@ -647,8 +722,11 @@ func _apply_slot() -> void:
 	resident.revive()
 	_dress(resident.get_node("Model"), _loaded)
 	resident.health.current = _loaded.hp
+	_sync_condition()
 	resident.limp = _loaded.get("limp", 0.0)
 	resident.limp_side = _loaded.get("limp_side", 0.0)
+	# 통증을 읽고 절뚝이는 자세까지 갱신하므로 절뚝임을 넣은 뒤에 부른다.
+	resident.load_stamina(_loaded)
 	sweep.shove.cooldown = _loaded.get("cooldown", 0.0)
 	_wound = _loaded.wound
 	sweep.restore(_loaded.get("sweep", {}))

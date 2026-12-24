@@ -7,6 +7,7 @@ const Surface := preload("res://src/audio/surface.gd")
 
 var walkers := Walkers.new()
 var bed := Bed.new()
+var rain_mix := preload("res://src/audio/rain_mix.gd").new()
 var _warning := false
 var _tasks := {}
 var _wave := -1
@@ -27,6 +28,7 @@ func _ready() -> void:
 		voice.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(walkers)
 	add_child(bed)
+	add_child(rain_mix)
 	walkers.stepped.connect(gear)
 
 
@@ -43,6 +45,7 @@ func reset_world() -> void:
 		speaker.stop()
 	_stop_all(_pool_flat)
 	bed.stop()
+	rain_mix.stop()
 	stop_bgm(0.0)
 
 
@@ -86,7 +89,19 @@ func update_world(house: Node, lot: Node, delta: float) -> void:
 		for door in market.arcade.doors:
 			if door.opened and door.global_position.distance_to(ear) < 3.25:
 				nearby = true
-	bed.update_zone((house.inside and not roof) or store, roof, nearby, delta)
+	var field = house.main.field
+	var premise: int = field.venues.inside(ear) if is_instance_valid(field.venues) else -1
+	if premise>=0 and house.district.gates[premise]:
+		nearby = ear.distance_to(field.venues.ENTRIES[premise].door)<3.25
+	var enclosed: bool = (house.inside and not roof) or store or premise>=0
+	if is_instance_valid(field.weather):
+		rain_mix.blend(field.weather.rain,field.weather.wind,enclosed,nearby,delta)
+	bed.update_zone(enclosed, roof or ear.z > 108, nearby, delta)
+	for actor in house.main.room.avatars.values():
+		if actor != house.resident:
+			_nearby(actor,ear,delta,actor.armor>0.0)
+	for guard in house.main.field.watch.guards:
+		_nearby(guard,ear,delta,true)
 	for guard in lot.patrol.guards:
 		_nearby(guard, ear, delta, true)
 	for worker: Worker in lot.crew.workers:

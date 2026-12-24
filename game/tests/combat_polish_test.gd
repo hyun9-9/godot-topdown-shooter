@@ -199,6 +199,12 @@ func _injury() -> void:
 	var speed := absf(_actor.velocity.z)
 	_check(speed >= _actor.run_speed * 0.65 and speed < _actor.run_speed * 0.96, "감속 중에도 달리기 가능")
 	_actor.move_direction = Vector3.ZERO
+	# 처치 전에는 다리를 오래 절지만 지혈하면 기존 속도로 낫는다.
+	await _ticks(245)
+	_check(_actor.bleeding and _actor.limp > 0.7, "지혈 전에는 부상 유지")
+	current_scene.building.district.life.bandage = 1
+	_key(KEY_3)
+	_check(not _actor.bleeding and _actor.limp > 0.7, "지혈 직후에는 부상 유지")
 	for tick in 780:
 		if is_zero_approx(_actor.limp):
 			break

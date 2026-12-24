@@ -21,6 +21,9 @@ const MAX_RANGE := 60.0
 var flying: Array[Dictionary] = []
 
 var _last_id := 0
+## 순찰병과 주민의 몸은 걷는 길을 막지 않으므로 플레이어 탄도에만 별도 검사한다.
+var targets: Callable
+signal npc_hit(shooter: Node3D, victim: Node3D, damage: float)
 
 
 func _ready() -> void:
@@ -34,7 +37,7 @@ func _physics_process(delta: float) -> void:
 		var step := minf(bullet.speed * delta, bullet.left)
 		var from: Vector3 = bullet.at
 		var to: Vector3 = from + bullet.direction * step
-		var hit := _sweep(from, to, bullet.exclude)
+		var hit := _contact(bullet, from, to)
 		var end: Vector3 = to if hit.is_empty() else hit.position
 		var last: bool = not hit.is_empty() or bullet.left - step <= 0.0
 		swept.emit(bullet.id, from, end, bullet.shooter_id, hit.get("collider"), last)
@@ -59,7 +62,7 @@ func fire(shooter: Node3D, breech: Vector3, muzzle: Vector3, direction: Vector3,
 			"left": MAX_RANGE, "exclude": exclude, "shooter": shooter,
 			"shooter_id": shooter.get_instance_id() if shooter != null else 0}
 	fired.emit(muzzle, bullet.direction, shooter)
-	var blocked := _sweep(breech, muzzle, exclude)
+	var blocked := _contact(bullet, breech, muzzle)
 	if blocked.is_empty():
 		flying.append(bullet)
 	else:
@@ -69,6 +72,31 @@ func fire(shooter: Node3D, breech: Vector3, muzzle: Vector3, direction: Vector3,
 func reset() -> void:
 	flying.clear()
 	cleared.emit()
+
+
+func _contact(bullet: Dictionary, a: Vector3, b: Vector3) -> Dictionary:
+	var hit := _sweep(a, b, bullet.exclude)
+	if not targets.is_valid() or not is_instance_valid(bullet.shooter) or not bullet.shooter.is_in_group(&"characters"):
+		return hit
+	var end: Vector3 = hit.get("position", b)
+	for person: Node3D in targets.call():
+		if not is_instance_valid(person) or person.trauma.dead():
+			continue
+		var base := person.global_position
+		var top := base + Vector3.UP * 1.51
+		var foot := base + Vector3.UP * 0.27
+		if person.trauma.down():
+			top = foot + person.global_basis * person.trauma.fall_direction * 1.34
+		elif person.has_method("duck_amount"):
+			top.y -= person.duck_amount() * 0.54
+		var pair := Geometry3D.get_closest_points_between_segments(a, end, foot, top)
+		if pair[0].distance_squared_to(pair[1]) < 0.265 * 0.265:
+			# 표적 중심보다 엄폐물이 먼저인 경우에는 엄폐물이 가린다.
+			if not hit.is_empty() and pair[0].is_equal_approx(end):
+				continue
+			end = pair[0]
+			hit = {"position": end, "collider": person, "normal": -bullet.direction, "npc": true}
+	return hit
 
 
 func _sweep(from: Vector3, to: Vector3, exclude: Array[RID]) -> Dictionary:
@@ -81,7 +109,9 @@ func _sweep(from: Vector3, to: Vector3, exclude: Array[RID]) -> Dictionary:
 func _strike(bullet: Dictionary, hit: Dictionary) -> void:
 	var normal: Vector3 = hit.normal if not hit.normal.is_zero_approx() else -bullet.direction
 	var victim: Node3D = hit.collider
-	var kind := "flesh" if victim.has_method("take_hit") else str(victim.get_meta("surface", "concrete"))
+	var kind := "flesh" if hit.has("npc") or victim.has_method("take_hit") else str(victim.get_meta("surface", "concrete"))
 	struck.emit(hit.position, normal, kind, victim)
-	if victim.has_method("take_hit"):
+	if hit.has("npc"):
+		npc_hit.emit(bullet.shooter, victim, bullet.damage)
+	elif victim.has_method("take_hit"):
 		victim.take_hit(bullet.damage, bullet.direction, hit.position)

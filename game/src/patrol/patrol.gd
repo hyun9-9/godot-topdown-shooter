@@ -153,7 +153,8 @@ func _physics_process(delta: float) -> void:
 	checkpoint.update(delta)
 	if was_active and checkpoint.phase == Checkpoint.Phase.CLEARED:
 		_stand_down()
-	elif checkpoint.phase == Checkpoint.Phase.FLED and guards.all(func(guard: Guard) -> bool: return guard.is_calm()):
+	# 죽은 순찰병은 기다리지 않고, 기절한 순찰병은 깨어나 진정할 때까지 불응을 기억한다
+	elif checkpoint.phase == Checkpoint.Phase.FLED and guards.all(func(guard: Guard) -> bool: return guard.trauma.dead() or not guard.trauma.down() and guard.is_calm()):
 		checkpoint.reset()
 
 
@@ -172,7 +173,7 @@ func _relay_contact() -> void:
 		if not caller.is_tracking(_watched):
 			continue
 		for mate in guards:
-			if mate == caller or mate.state != Guard.State.PATROL or mate.exposure > 0.0:
+			if mate == caller or mate.trauma.down() or mate.state != Guard.State.PATROL or mate.exposure > 0.0:
 				continue
 			# 계단에서 위아래층에 걸친 대상은 이 층의 동료에게 알리지 않는다
 			if absf(caller.last_seen.y - mate.global_position.y) > RELAY_HEIGHT:
@@ -284,7 +285,7 @@ func reset() -> void:
 ## 검수용 시야와 조준선 (F7)
 func show_sight(value: bool) -> void:
 	for guard in guards:
-		guard.fan.set_shown(value)
+		guard.fan.set_shown(value and not guard.trauma.down())
 		guard.debug_aim = value
 
 
@@ -293,7 +294,7 @@ func show_sight(value: bool) -> void:
 func threats() -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
 	for guard in guards:
-		if not guard.is_seen():
+		if guard.trauma.down() or not guard.is_seen():
 			continue
 		var kind := Threat.WATCHED
 		var amount := guard.gauge
