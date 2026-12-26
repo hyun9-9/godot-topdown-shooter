@@ -9,7 +9,12 @@ const WALLS := 1 << 14
 const PAD := 512
 const DIR := "res://data/baegun/"
 
+var land_tiles := {}
 var groves := preload("res://src/baegun/groves.gd").new()
+var _boards := {}
+var _power := 0.0
+var _letters := {}
+var _dim := 0.0
 var data := FileAccess.get_file_as_bytes(DIR+"terrain.bwh")
 var plan: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DIR+"city.json"))
 
@@ -69,13 +74,19 @@ func surface(body: StaticBody3D, nw: Vector2, material: ShaderMaterial) -> void:
 	instance.mesh = mesh.commit()
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	instance.material_override = groves.populate(body,(nw-START)/256.0,self,material)
+	body.soil = instance.material_override
 	body.add_child(instance)
 	var collider := CollisionShape3D.new()
 	collider.shape = instance.mesh.create_trimesh_shape()
 	body.collision_layer |= WALLS
-	var land := StaticBody3D.new()
+	var land := preload("res://src/baegun/excavation.gd").new()
 	land.add_child(collider)
 	body.add_child(land)
+	land.setup(instance,collider)
+	land_tiles[nw]=land
+	land.tree_exiting.connect(func():
+		if land_tiles.get(nw)==land:land_tiles.erase(nw)
+	,CONNECT_ONE_SHOT)
 
 
 # 긴 도로를 격자선과 대각선에서 자른다. 산길과 긴 차선이 땅 속으로 들어가지 않는다.
@@ -146,7 +157,7 @@ func signboard(parent: Node3D, nw: Vector2, house: Dictionary) -> Node3D:
 		paint = Color("9f3622")
 	elif side=="police" or side=="office":
 		paint = Color("234575")
-	_panel(sign,Vector3.ZERO,Vector3(width,1.17,.24),paint)
+	lightbox(sign,Vector3(width,1.17,.24),paint)
 	_panel(sign,Vector3(-width*.5+.08,0,.128),Vector3(.15,1.17,.015),Color("e9ad4d"))
 	_panel(sign,Vector3(0,.61,.03),Vector3(width+.09,.07,.31),Color("c9cabd"))
 	_panel(sign,Vector3(0,-.68,.28),Vector3(width,.18,.88),Color("566267"))
@@ -161,12 +172,34 @@ func signboard(parent: Node3D, nw: Vector2, house: Dictionary) -> Node3D:
 		for stripe in 15:
 			_panel(sign,Vector3(width*(stripe-7)/15.,-.73,.754),Vector3(width/15.,.23,.04),Color("a94e34" if stripe%2 else "ffdf99"))
 	if i==0:
+		# 공동현관 우편함, 안내 게시판과 유리 비가림의 지지대는 외벽에 붙인다.
+		var trim:=preload("res://src/baegun/fixtures.gd").new()
+		sign.add_child(trim)
+		trim.detail(-2.18,-2.08,.02,1.32,1.26,.22,"4d5551")
+		for col in 3:
+			for row in 5:
+				var x:float=-2.6+col*.42
+				var y:float=-1.64-row*.22
+				trim.detail(x,y,.15,.39,.197,.065,"8c9591" if (row+col)%2==0 else "aab2ac")
+				trim.detail(x,y+.04,.187,.28,.029,.012,"303c40")
+				if row==col:trim.detail(x,y+.015,.204,.22,.066,.033,"e6dbc2")
+		trim.detail(2.22,-1.96,.03,1.26,1.17,.17,"728685")
+		trim.detail(2.22,-1.96,.124,1.14,1.04,.03,"26444b")
+		for k in 5:
+			trim.detail(1.86+.36*(k%3),-1.72-.45*(k/3),.146,.298,.37,.012,"eee7d9" if k%2 else "f3c476")
+		for x in [-2.86,2.86]:
+			trim.detail(x,-.83,.89,.083,.085,1.8,"485359")
+		trim.detail(0,-.80,1.17,5.75,.06,1.06,"546968")
+		trim.detail(0,-.84,1.72,5.84,.14,.08,"aab2ad")
+		for x in [-1.6,0.,1.6]:
+			trim.detail(x,-.86,1.23,.92,.042,.14,"f9eace")
+		trim.finish()
 		var number:=Label3D.new()
 		number.text="103"
 		number.font_size=96
 		number.pixel_size=.016
 		number.outline_size=0
-		number.modulate=Color("eef2df")
+		letter(number,Color("eef2df"))
 		number.position=Vector3(0,3.05,.12)
 		_panel(sign,Vector3(0,3.05,-.02),Vector3(3.6,2.15,.19),Color("214647"))
 		_panel(sign,Vector3(0,1.96,-.01),Vector3(3.6,.14,.22),Color("df9944"))
@@ -184,7 +217,7 @@ func signboard(parent: Node3D, nw: Vector2, house: Dictionary) -> Node3D:
 	title.font_size = 72
 	title.pixel_size = minf(.0095,(width-.52)/(title.font_size*title.text.length()))
 	title.outline_size = 2
-	title.modulate = Color("fffbdd")
+	letter(title,Color("fffbdd"))
 	title.position = Vector3(.09,0,.135)
 	sign.add_child(title)
 	parent.add_child(sign)
@@ -207,6 +240,43 @@ func _entry_tiles(parent:Node3D,nw:Vector2,at:Vector2,face:Vector2,half_width:=2
 	deck.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(deck)
 	return deck
+
+
+func letter(label: Label3D, color: Color) -> void:
+	_letters[label] = color
+	label.modulate = color.darkened(_dim)
+	label.tree_exiting.connect(func(): _letters.erase(label),CONNECT_ONE_SHOT)
+
+
+func supply(value: float, dark: float) -> void:
+	var dim := .69*dark*(1.-value)
+	if absf(dim-_dim)>.005 or (is_zero_approx(dim) and _dim>0.):
+		_dim = dim
+		for label: Label3D in _letters:
+			label.modulate = _letters[label].darkened(dim)
+	if is_equal_approx(value,_power):
+		return
+	_power = value
+	for paint: ShaderMaterial in _boards.values():
+		paint.set_shader_parameter("power",value)
+
+
+func lightbox(parent: Node3D, size: Vector3, color: Color) -> void:
+	var key := Vector2i(color.to_rgba32()>>8,roundi(size.y*100.))
+	if not _boards.has(key):
+		var paint := ShaderMaterial.new()
+		paint.shader = preload("res://src/baegun/sign.gdshader")
+		paint.set_shader_parameter("tint",color)
+		paint.set_shader_parameter("box_height",size.y)
+		paint.set_shader_parameter("power",_power)
+		_boards[key] = paint
+	var box := BoxMesh.new()
+	box.size = size
+	box.material = _boards[key]
+	var board := MeshInstance3D.new()
+	board.mesh = box
+	board.set_layer_mask_value(19,true)
+	parent.add_child(board)
 
 
 func _panel(node: Node3D, offset: Vector3, size: Vector3, color: Color) -> void:

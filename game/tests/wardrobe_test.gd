@@ -18,7 +18,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	if change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene")) != OK:
+	if change_scene_to_file("res://src/main.tscn") != OK:
 		quit(1)
 		return
 	await scene_changed

@@ -1,5 +1,6 @@
 extends RefCounted
 ## 실측 외곽선과 분리된 가상 시설. 각 부대의 세 건물도 같은 현관·실내·서랍 규칙을 쓴다.
+const Below:=preload("res://src/baegun/below_plan.gd")
 const BASES := [
 	["솔내 경비대",9776,9024,"검문 · 보급","army",9775.9,9060.7],
 	["북원 주둔지",13440,1488,"병영 · 의무","army",13439.0,1528.7],
@@ -102,6 +103,10 @@ func match_entry(b: Dictionary, offset: Vector2) -> Dictionary:
 		elif "창고" in title or "공장" in title: role="tools"
 		elif b.type==16 and absi(hash(id))%9==0: role="store"
 	var address := "%d_%d"%[id,slot]
+	if address==preload("res://src/baegun/below_plan.gd").SHOP:
+		role="food"
+		b.label="청솔식당"
+	elif Below.is_branch(str(b.label)):role="office"
 	var width := minf(1.9,2.0*minf(a.distance_to(middle),c.distance_to(middle))-.05)
 	return {"id":address,"site":site,"at":middle,"out":normal,"edge":edge,"width":width,"role":role,
-		"title":info.sites[site][0] if site>=0 else (b.label if b.has("post") else NAMES[role])}
+		"title":info.sites[site][0] if site>=0 else (b.label if b.has("post") else (b.label if (Below.is_branch(str(b.label)) or "식당" in str(b.label)) else NAMES[role]))}

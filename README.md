@@ -13,11 +13,15 @@
 
 ## 처음 실행할 때
 
+**[백운시 시작과 39~47단계 검수](docs/decisions/0039-baegun-campaign.md)** · 본편의 기본 화면은 [백운시](docs/art/baegun-39-title.jpg)다. **새 생존자 → 빈 기록**을 누르고 [이름·성별·체형·출신·시작 지점](docs/art/baegun-39-choice.jpg)을 정한다. 기존 백운시 기록은 1번에 있다. **이어하기**는 가장 최근 기록을 연다. **Esc**로 정지·설정·저장 후 시작 화면, **F11**로 같은 버전의 2~4인 LAN을 연다. 기존 주차장은 **기존 지역 · 103동**에서 연다.
+
+**백운시 전투와 이동** · **Space**로 점프하고 **Z**로 시점 높이를 바꾼다. **X**로 쓰러진 상대를 밟는다. 설정에서 **화면 흔들림**과 **명중 정지와 섬광**을 각각 끌 수 있다. [명중과 점프 검수 기준](docs/design/impact-motion.md)에서 정상·실패·경계 상황을 확인할 수 있다.
+
 **[백운시 19~27단계 안내](docs/decisions/0033-baegun-passage.md)** · 가족 곁에서 **F6 → 동행**으로 함께 이동하고 **E**로 현관을 연다. 103동에서 [계단](docs/art/baegun-19-stairs.jpg)을 따라 2층까지 올라가 **F**로 [세대별 생활품](docs/art/baegun-19-pantry.jpg)을 확인할 수 있다. LAN은 같은 버전끼리 접속한다.
 
-**[백운시 11~18단계 안내](docs/decisions/0032-baegun-life.md)** · 저장소 루트에서 `godot --path game -- --baegun` 또는 게임에서 **O**로 진입한다. **F1**으로 조작 안내를 켜고 끈다. **F6**으로 건물·이웃·생활·동행·교통·전선을 열고 **T**로 손전등을 켠다. 사망 화면에서는 **← →**로 재시작할 거점을 고른다. [차량 엄폐와 피격](docs/art/baegun-polish-wounded.jpg) · [옥상 텃밭](docs/art/baegun-11-lettuce.jpg) · [야간 공습](docs/art/baegun-11-blast.jpg) · [공습 녹음](docs/art/baegun-air-raid.ogg)
+**[백운시 11~18단계 안내](docs/decisions/0032-baegun-life.md)** · 저장소 루트에서 `godot --path game -- --baegun` 또는 시작 화면의 **새 생존자**로 진입한다. **F1**으로 조작 안내를 켜고 끈다. **F6**으로 건물·이웃·생활·동행·교통·전선을 열고 **T**로 손전등을 켠다. 사망 화면에서는 **← →**로 재시작할 거점을 고른다. [차량 엄폐와 피격](docs/art/baegun-polish-wounded.jpg) · [옥상 텃밭](docs/art/baegun-11-lettuce.jpg) · [야간 공습](docs/art/baegun-11-blast.jpg) · [공습 녹음](docs/art/baegun-air-raid.ogg)
 
-**[백운시 20 × 20 km 생존](docs/decisions/0030-baegun-survival.md)** · [거점 19곳](docs/art/baegun-overview.jpg) · [103동 실내](docs/art/baegun-pantry.jpg) · [군부대](docs/art/baegun-base.jpg) · [무기함](docs/art/baegun-cache.jpg). 1인 게임에서 **O**로 들어간다. 103동을 향해 **W**로 걷고 **E**로 문을 연다. 가구 옆에서 **E**로 챙기거나 **F**로 살펴보고, **I**로 장비를 착용하거나 물자를 사용한다. **K**로 수동 저장하고, 게임을 다시 켰다면 백운시에 들어간 뒤 **L**로 불러온다. 동부 세계와 백운시의 인물과 저장은 독립적이다.
+**[백운시 20 × 20 km 생존](docs/decisions/0030-baegun-survival.md)** · [거점 19곳](docs/art/baegun-overview.jpg) · [103동 실내](docs/art/baegun-pantry.jpg) · [군부대](docs/art/baegun-base.jpg) · [무기함](docs/art/baegun-cache.jpg). 기존 주차장을 플레이 중이면 **O**로 들어갈 수 있다. 103동을 향해 **W**로 걷고 **E**로 문을 연다. 가구 옆에서 **E**로 챙기거나 **F**로 살펴보고, **I**로 장비를 착용하거나 물자를 사용한다. **K**로 수동 저장하고, 게임을 다시 켰다면 백운시에 들어간 뒤 **L**로 불러온다. 동부 세계와 백운시의 인물과 저장은 독립적이다.
 
 **[백운시 가족·세력과 4인 LAN](docs/decisions/0031-baegun-community.md)** · 103동 앞에서 **F5**로 가족 소식을 확인하고, 근처에서 **G**로 식량을 나눈다. F5에서 출신을 선택하고 파밍한 물자로 세력을 만들 수 있다. **M**은 가족 거점과 권역별 관할, **F11**은 근거리 방 개설과 참가다. 같은 버전으로 백운시에 들어와 방장 IPv4와 포트를 맞춘다. 기존 방을 이어서 열려면 방장이 먼저 **L**로 불러온다. 방장이 나가면 저장 후 방이 닫힌다. 동부 방과 백운시 방은 구분한다.
 

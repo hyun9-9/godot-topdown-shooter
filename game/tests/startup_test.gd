@@ -22,6 +22,9 @@ func _initialize() -> void:
 	elif current_scene.name != &"Main" or not (current_scene is Node3D):
 		_fail("expected active root Main (Node3D), got %s (%s)" % [current_scene.name, current_scene.get_class()])
 	else:
+		if current_scene.world != null or not current_scene.menu.visible or current_scene.menu.state != "home":
+			_fail("start at home without loading either world")
+			return
 		print("startup_test: PASS")
 		quit(0)
 

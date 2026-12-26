@@ -41,4 +41,15 @@ void fragment(){
 	float fine = clamp(1.4-7.*max(w.x,max(w.y,w.z)),0.,1.);
 	ALBEDO = COLOR.rgb * vec3(.69,.68,.65) * (1.+(fleck(floor(leaf*4.2)+64.)-.5)*.36*fine);
 	ROUGHNESS = .93;
+	float thin = smoothstep(.12,.56,UV.y)*smoothstep(.012,.062,COLOR.g-COLOR.r);
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+	SSS_STRENGTH = .36*thin;
+	SSS_TRANSMITTANCE_COLOR = vec4(COLOR.rgb*vec3(1.2,1.22,.64),thin);
+	SSS_TRANSMITTANCE_DEPTH = .24;
+	SSS_TRANSMITTANCE_BOOST = .15;
+#else
+	BACKLIGHT = thin*COLOR.rgb*.38;
+#endif
+	RIM = .24*thin;
+	RIM_TINT = .82;
 }

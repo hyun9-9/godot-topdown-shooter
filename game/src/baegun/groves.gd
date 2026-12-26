@@ -17,6 +17,7 @@ func _init() -> void:
 		_offsets = _source.get_buffer((SIDE*SIDE+1)*4)
 	canopy.shader = preload("res://src/baegun/leaves.gdshader")
 	undergrowth.shader = preload("res://src/baegun/understory.gdshader")
+	undergrowth.set_shader_parameter("stone",preload("res://src/baegun/stone.gd").texture())
 	for paint: ShaderMaterial in [canopy,undergrowth]:
 		paint.set_shader_parameter("focus",Vector3.ZERO)
 	_trees.append(_broadleaf())
@@ -125,6 +126,7 @@ func populate(parent: Node3D, cell: Vector2, relief: RefCounted, ground: ShaderM
 	var tex := Image.create_from_data(130,130,false,Image.FORMAT_R8,slab.slice(0,SHADE_BYTES))
 	material.set_shader_parameter("detail",ImageTexture.create_from_image(tex))
 	material.set_shader_parameter("has_detail",true)
+	material.set_shader_parameter("stone",undergrowth.get_shader_parameter("stone"))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 103000+idx
 	var corner: Vector2 = relief.START+cell*256
@@ -178,6 +180,7 @@ func populate(parent: Node3D, cell: Vector2, relief: RefCounted, ground: ShaderM
 		var grove := MultiMeshInstance3D.new()
 		grove.multimesh = batch
 		grove.material_override = canopy
+		grove.set_layer_mask_value(19,true)
 		parent.add_child(grove)
 		crowns.append(grove)
 	var bed := Understory.new()

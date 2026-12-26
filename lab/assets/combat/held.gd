@@ -77,6 +77,9 @@ var _raise: float = 0.0
 var _long: float = 0.0
 var _kick: float = 0.0
 var _kick_speed: float = 0.0
+var loading := false
+var _load_blend := 0.0
+
 
 func _init() -> void:
 	# 모델의 _process가 뼈를 놓은 다음에 돈다. 매 프레임 직접 놓으므로 물리 보간은 끈다
@@ -93,6 +96,10 @@ func equip(id: String) -> void:
 		_build(id)
 	if id in GUNS and _raise <= 0.0:
 		_long = 1.0 if id == "rifle" else 0.0
+	if equipped != id:
+		loading = false
+		_kick = 0.0
+		_kick_speed = 0.0
 	equipped = id
 	for key: String in _weapons:
 		_weapons[key].visible = key == id
@@ -118,6 +125,7 @@ func _process(delta: float) -> void:
 	_kick = (_kick + pull) * exp(-KICK_RATE * delta)
 	_kick_speed = (_kick_speed - pull * KICK_RATE) * exp(-KICK_RATE * delta)
 	var armed: bool = equipped in GUNS
+	_load_blend = move_toward(_load_blend,1. if loading and armed else 0.,delta/.19)
 	_raise = move_toward(_raise, 1.0 if armed and not _is_busy() else 0.0, delta / RAISE_TIME)
 	if armed:
 		_long = move_toward(_long, 1.0 if equipped == "rifle" else 0.0, delta / RAISE_TIME)
@@ -168,7 +176,9 @@ func _is_busy() -> bool:
 ## 몸통을 틀어 왼어깨를 앞세우고 오른손을 겨눌 자리로 옮긴다. 고개는 정면에 둔다
 func _aim(weight: float) -> void:
 	var neck: Basis = _pose(_bones["Neck"])
-	_set_pose(_bones["Spine1"], Basis(Vector3.UP, lerpf(-0.1, -0.48, _long) * weight) * _pose(_bones["Spine1"]), 1.0)
+	# 개머리판을 어깨로 받고 목은 조준 방향을 유지한다.
+	var brace := Basis(Vector3.RIGHT, _kick * lerpf(.014,.048,_long)*weight)
+	_set_pose(_bones["Spine1"], brace * Basis(Vector3.UP, lerpf(-0.1, -0.48, _long) * weight) * _pose(_bones["Spine1"]), 1.0)
 	_set_pose(_bones["Neck"], neck, 1.0)
 	var shoulder: Vector3 = _spot(_bones["RightArm"])
 	var elbow: Vector3 = _spot(_bones["RightForeArm"])
@@ -177,13 +187,18 @@ func _aim(weight: float) -> void:
 	var pistol: Vector3 = shoulder.lerp(_spot(_bones["LeftArm"]), 0.5) + Vector3(0.05, 0.04, -0.8 * reach - _palm)
 	var grip: Vector3 = pistol.lerp(shoulder + Vector3(-0.045, -0.06, -0.3 - float(BULK[model.get("current_build")])), _long)
 	grip += Vector3(0.0, 0.012, lerpf(0.05, 0.035, _long)) * _kick
-	var way: Vector3 = Basis(Vector3.RIGHT, lerpf(0.2, 0.055, _long) * _kick) * Vector3.FORWARD
+	var mag := smoothstep(0.,1.,_load_blend)
+	grip += Vector3(-.042,-.123,.118)*mag
+	var way: Vector3 = Basis(Vector3.RIGHT, lerpf(0.2, 0.055, _long) * _kick + .34*mag) * Vector3.FORWARD
 	_limb("Right", grip - way * _palm - Vector3.LEFT * PALM_DEPTH, way, Vector3.LEFT, Vector3(0.6, -1.0, 0.1), weight)
 
 ## 왼손은 권총을 쥔 오른손을 감싸거나 소총의 총열 덮개를 아래에서 받친다
 func _support(weight: float) -> void:
 	var gun: Transform3D = transform * _mount.transform
 	var hold: Vector3 = gun * Vector3(-0.02, -0.012, -0.012).lerp(Vector3(0.0, 0.088, -0.25), _long)
+	# 탄창을 꺼내는 동안 왼손이 총열에서 허리로 내려갔다가 다시 손잡이를 받친다.
+	var belt := _spot(_bones["Hips"])+Vector3(-.165,.045,-.18)
+	hold = hold.lerp(belt,smoothstep(.0,1.,_load_blend))
 	var way: Vector3 = (gun.basis * Vector3(0.33, -0.12, -0.94).lerp(Vector3(0.67, 0.12, -0.73), _long)).normalized()
 	var palm: Vector3 = -_frame(way, gun.basis * Vector3.RIGHT.lerp(Vector3(0.25, 0.97, 0.0), _long)).x
 	_limb("Left", hold - way * _palm - palm * PALM_DEPTH, way, palm, Vector3(-0.45, -1.0, 0.1), weight)

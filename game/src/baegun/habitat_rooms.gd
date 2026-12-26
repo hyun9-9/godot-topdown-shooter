@@ -156,6 +156,30 @@ func furnish(role: String, p: Vector2, side: int, slot: int, look: Dictionary, p
 	_out.frame=Transform3D.IDENTITY
 
 
+# 식당은 가정집의 생활 사연을 부여하지 않는다. 수납 번호는 room.gd 순서와 맞춘다.
+func restaurant(p:Vector2,side:int,slot:int,look:Dictionary,pane:bool,area:String) -> void:
+	_enter(p,side,slot,look)
+	match area:
+		"bath":_bath(pane)
+		"kitchen":_kitchen(pane)
+		"store":_shop(true,pane)
+		_:
+			_at(.08,.47)
+			_mark("dining_table",Vector3(1.42,.76,.81))
+			_solid(0,.38,0,1.42,.76,.81)
+			_slab(1.42,.81,.76,look.wood,look.wood)
+			for sign_x in [-1.,1.]:
+				_round(.37*sign_x,.778,.08,.145,.016,"e4e2d4")
+				_box(.35*sign_x,.787,-.129,.257,.014,.018,"ada074")
+			_bottles(-.06,.78,-.15,1,1)
+			for x in [-.34,.39]:
+				_chair(x,-.12,0,look.wood)
+				_chair(x,1.09,PI,look.wood,x>0.)
+	_at(0.,-1.37)
+	_sign({"hall":"홀","bath":"화장실","kitchen":"주방","store":"저장실"}[area],Vector3(0,1.43,0),0,.0036,"fff4da")
+	_out.frame=Transform3D.IDENTITY
+
+
 func _kitchen(pane: bool) -> void:
 	var story: String=_look.story
 	_at(0,-1.1)
@@ -622,6 +646,9 @@ func _quarters(pane: bool) -> void:
 	for x: float in [-.28,.28]:_box(x,.35,.262,.07,.09,.012,"b8b49c")
 	_model("medic",Vector3(-.19,.432,0),0.,Vector3.ONE*.64)
 	_round(.22,.47,0,.14,.1,"4c573d")
+	for k in 3:
+		_box(-.25+k*.17,.24,.243,.14,.08,.015,"c8bf92")
+		_box(-.25+k*.17,.24,.253,.09,.022,.008,"454b37")
 	_box(.22,.44,.02,.32,.025,.3,"404a34")
 	_at(.05,1.0)
 	_box(0,.012,0,.5,.014,1.7,"6e7567")
@@ -647,6 +674,10 @@ func _ward(pane: bool) -> void:
 	_box(0,.6,0,.5,.1,.3,"b8412f")
 	_box(0,.653,0,.16,.006,.05,WHITE)
 	_box(0,.653,0,.05,.007,.16,WHITE)
+	# 오염물 봉투와 멸균 포장은 처치대 하단 칸에 둔다.
+	_box(-.23,.33,0,.29,.21,.29,"caa745")
+	_box(-.23,.44,0,.31,.033,.31,"e7cca2")
+	for i in 3:_box(.16,.25+i*.064,0,.34,.058,.31,"cee5e1" if i%2 else WHITE)
 	# 수액 걸이와 환자 감시 장치
 	_at(1.95,-.36)
 	_box(0,.75,0,.024,1.5,.024,METAL)
@@ -703,6 +734,12 @@ func _shop(food: bool, pane: bool) -> void:
 		_box(-.3,1.06,.02,.29,.2,.008,"7fa3b1")
 		_box(-.3,.94,-.1,.36,.06,.24,"454c4f")
 		_box(.3,.95,-.05,.22,.1,.16,"e2b13c")
+		# 계산대 아래 포장 상자, 영수증과 바코드 판독기
+		_box(-.07,.916,-.066,.12,.008,.24,"eee7da",.1)
+		_box(.26,1.096,-.05,.032,.19,.038,DARK)
+		_box(.26,1.2,-.05,.13,.082,.11,"353e40")
+		_box(.26,1.2,-.112,.083,.02,.013,"df7252")
+		_box(-.48,.22,.07,.4,.4,.28,"95704b")
 		for i in 5:_box(.55+(i%2)*.07,.95,-.16+i*.07,.05,.09,.05,TINS[i])
 	elif not pane:
 		_at(.95,1.84)

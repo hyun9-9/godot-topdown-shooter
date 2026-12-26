@@ -220,7 +220,7 @@ func _warns_once() -> void:
 
 
 func _restart() -> void:
-	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
+	change_scene_to_file("res://src/main.tscn")
 	await scene_changed
 	_player = current_scene.get_node("LocalPlayer").character
 	_patrol = current_scene.map.patrol

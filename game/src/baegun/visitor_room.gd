@@ -19,6 +19,7 @@ func clear() -> void:
 
 
 func update(s,actor,shared:Array) -> void:
+	if actor.has_meta("cellar"):actor.remove_meta("cellar")
 	var p: Vector2=s.city_at(actor)
 	if last.distance_to(p)>5 or _origin!=s.walk.origin or candidates.any(func(row):return not is_instance_valid(row.patch) or not row.patch.is_inside_tree()):
 		_origin=s.walk.origin
@@ -40,6 +41,7 @@ func update(s,actor,shared:Array) -> void:
 		if other.hall.location(Vector2(pt.x,pt.z),pt.y)==other.active:
 			clear()
 			inside=other
+			if inside.active==-1:actor.set_meta("cellar",inside)
 			return
 	if not is_instance_valid(private_room) or private_room.entry.id!=chosen.d.id or not private_room.is_inside_tree():
 		clear()
@@ -51,4 +53,5 @@ func update(s,actor,shared:Array) -> void:
 	inside=private_room
 	var local:=inside.to_local(actor.position)
 	inside.level(inside.hall.location(Vector2(local.x,local.z),local.y))
+	if inside.active==-1:actor.set_meta("cellar",inside)
 	shared.append(inside)

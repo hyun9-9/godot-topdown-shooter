@@ -64,6 +64,7 @@ func jump(request: Vector2, road_point := false) -> bool:
 	var offset := _rebase(Atlas.corner(Atlas.key_of(p)))
 	hero.position = Vector3(p.x-origin.x, 0.03 + (relief.altitude(p) if relief else 0.0), p.y-origin.y)
 	hero.velocity = Vector3.ZERO
+	hero.reset_impulses()
 	hero.reset_physics_interpolation()
 	_dry = hero.position
 	active = true
@@ -231,17 +232,37 @@ func _footing(p: Vector3) -> bool:
 	return land_at(q) not in [0,8] or not road_surface(p).is_empty()
 
 
+## 물과 지도 경계는 수평 이동만 막는다. 공중에서 전진을 계속 눌러도 중력은 이어진다.
+func _return_to_shore(body: CharacterBody3D, safe: Vector3) -> void:
+	if absf(safe.y - body.position.y) < 1.0:
+		safe.y = body.position.y
+		body.velocity = Vector3.UP * body.velocity.y
+	else:
+		body.velocity = Vector3.ZERO
+	body.position = safe
+
+
 ## 참가자의 발밑을 지키고, 구역을 다시 고를 만큼 움직인 사람이 있는지 돌려준다
+func _in_cellar(guest:CharacterBody3D) -> bool:
+	if not guest.has_meta("cellar"):return false
+	var interior=guest.get_meta("cellar")
+	if not is_instance_valid(interior) or not interior.is_inside_tree():return false
+	var pt:Vector3=interior.to_local(guest.position)
+	var plan=interior.hall.below
+	return pt.y>=plan.bottom-.3 and plan.area.has_point(Vector2(pt.x,pt.z))
+
+
 func _tend_visitors() -> bool:
 	var roamed := false
 	for id: int in visitors:
 		var guest: CharacterBody3D = visitors[id]
+		if not _footing(guest.position):
+			_return_to_shore(guest, _refuge.get(id, _dry))
+			guest.reset_physics_interpolation()
 		var goal := guest.position
-		if not _footing(goal):
-			goal = _refuge.get(id, _dry)
 		var q := _where(goal)
 		var ground := relief.altitude(q) if relief else 0.0
-		if goal.y < ground - 2.0: # 실내 1층도 지형 위에 있다. 이보다 낮으면 땅을 뚫고 떨어진 것이다
+		if goal.y < ground - 2.0 and not _in_cellar(guest):
 			goal.y = ground + 0.03
 		if goal != guest.position:
 			guest.position = goal
@@ -260,8 +281,8 @@ func _physics_process(delta: float) -> void:
 	if _footing(hero.position):
 		_dry = hero.position
 	else:
-		hero.position = _dry
-		hero.velocity = Vector3.ZERO
+		_return_to_shore(hero, _dry)
+		_dry = hero.position
 	var roamed := _tend_visitors()
 	if Vector2(hero.position.x,hero.position.z).length_squared() > 512 * 512:
 		var offset := _rebase(Atlas.corner(Atlas.key_of(at())))
@@ -280,16 +301,17 @@ func _physics_process(delta: float) -> void:
 		$Camera.yaw += turn * delta * 90
 		camera.rotation_degrees = Vector3($Camera.pitch, $Camera.yaw, 0)
 	var eye := camera.global_position
-	if eye.distance_squared_to(_last_eye) > 0.04 or hero.position.distance_squared_to(_last_focus) > 0.0225:
+	var focus:Vector3 = camera.view_anchor()
+	if eye.distance_squared_to(_last_eye) > 0.04 or focus.distance_squared_to(_last_focus) > 0.0225:
 		_last_eye = eye
-		_last_focus = hero.position
+		_last_focus = focus
 		var ids := PackedVector2Array()
 		for key in blocks:
 			if _near.has(key):
-				blocks[key].blocked_buildings(eye, hero.position + Vector3.UP*0.55, ids)
+				blocks[key].blocked_buildings(eye, focus + Vector3.UP*0.55, ids)
 		if relief:
-			relief.groves.canopy.set_shader_parameter("focus",hero.position+Vector3.UP*.9)
-			facade.set_shader_parameter("cut_height",hero.position.y+0.55)
+			relief.groves.canopy.set_shader_parameter("focus",focus+Vector3.UP*.9)
+			facade.set_shader_parameter("cut_height",focus.y+0.55)
 		facade.set_shader_parameter("cut_count", mini(ids.size(),12))
 		ids.resize(12)
 		facade.set_shader_parameter("cut_ids", ids)

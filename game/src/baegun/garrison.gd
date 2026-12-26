@@ -28,6 +28,8 @@ var trigger := false
 var primary := false
 var stomp := false
 var sound := preload("res://src/audio/audio_manager.gd").new()
+const ImpactResponse := preload("res://src/baegun/impact_response.gd")
+var response: ImpactResponse
 
 
 func setup(w) -> void:
@@ -36,12 +38,17 @@ func setup(w) -> void:
 	camera=w.camera
 	bullets=Bullets.new()
 	add_child(bullets)
+	response=ImpactResponse.new()
+	add_child(response)
+	bullets.cleared.connect(response.reset)
+	bullets.player_hit.connect(_player_hit)
 	add_child(guns)
 	add_child(sound)
 	get_viewport().set_meta("local_mixer",sound)
 	get_viewport().set_meta("fullscreen_controls",true)
 	guns.setup_solo(self)
 	hero.get_node("Model").add_child(held)
+	_shot_fx.rigid_casings=false
 	_show_shots()
 	configure_listener(hero)
 	hero.footstep.connect(_heard)
@@ -238,26 +245,53 @@ func targets(melee:=false) -> Array[Node3D]:
 	return result
 
 
-func strike(victim, amount: float, fatal: bool, attacker=null) -> void:
+func strike(victim, amount: float, fatal: bool, attacker=null, kind:="shot", direction:=Vector3.ZERO) -> bool:
 	if not attacker:attacker=hero
-	if attacker==hero or victim==hero:threat=5.
-	if link.room.hosting():link.mark_fight(attacker)
-	if victim.has_method("take_hit"):
-		if pvp():victim.take_hit(amount if amount>0 else 19.,attacker.position.direction_to(victim.position),victim.position+Vector3.UP)
-		return
-	if victim in citylife.residents.actors:
+	var person: bool = victim.has_method("take_hit")
+	if not person and victim.trauma.dead():return false
+	var low: bool = not person and victim.trauma.down()
+	var kin_id: int = family.identity(victim)
+	if kin_id and link.room.online() and not link.room.family_damage:return false
+	if direction.is_zero_approx():
+		direction=attacker.global_position.direction_to(victim.global_position)
+	if person:
+		if not pvp():return false
+		var hp: float = victim.health.current
+		victim.take_hit(amount if amount>0 else 19.,direction,victim.position+Vector3.UP)
+		if hp<=victim.health.current:return false
+	elif victim in citylife.residents.actors:
 		citylife.residents.hit(victim,attacker,amount,fatal)
 		link.changed()
-		return
-	var kin_id:int=family.identity(victim)
-	if kin_id:
-		if link.room.online() and not link.room.family_damage:return
+	elif kin_id:
 		victim.assaulted(attacker,true,amount,fatal)
 		link.record_hit(kin_id,attacker,victim)
 	else:
 		if victim.get_meta("base",100)<100:citylife.front.retaliate(attacker)
 		victim.assaulted(attacker,true,amount,fatal)
 		remember()
+	if attacker==hero or victim==hero:threat=5.
+	if link.room.hosting():link.mark_fight(attacker)
+	var strength:float={"fist":.22,"knife":.28,"pipe":.48,"stomp":.56}.get(kind,clampf(amount*.005,.12,.55))
+	if not person and not low:
+		var meters:float={"fist":.14,"knife":.12,"pipe":.30,"blast":minf(.45,amount*.004)}.get(kind,strength*.40)
+		response.push(victim,direction,meters)
+	_confirm(attacker,victim,direction,strength,kind not in ["shot","blast"])
+	return true
+
+
+func _player_hit(shooter: Node3D, victim: Node3D, damage: float, direction: Vector3) -> void:
+	if is_instance_valid(shooter) and shooter.is_in_group(&"characters"):
+		_confirm(shooter,victim,direction,clampf(damage*.005,.12,.55),false)
+
+
+func _confirm(actor, victim, way: Vector3, strength: float, melee_hit: bool) -> void:
+	# 폭발이나 오래 날아간 탄이 엄폐물 뒤에서 맞아도 공격자에게 위치를 알리지 않는다.
+	if not link.s._visible(actor, victim.global_position + Vector3.UP * 0.86):
+		return
+	if actor==hero:
+		response.show_hit(hero,victim,camera,way,strength,melee_hit)
+	elif link.room.hosting():
+		link.relay.confirm(actor,victim,way,strength,melee_hit)
 
 
 func melee(hand,actor,style:String) -> void:
@@ -269,8 +303,7 @@ func swing(hand,actor,delta:float) -> void:
 	var contact=hand.tick(delta,actor,targets(true))
 	if contact:
 		var power:float={"pipe":51.0,"knife":63.0,"stomp":60.0}.get(hand.style,0.)
-		strike(contact,power,hand.style=="knife",actor)
-		if actor==hero:camera.jolt(-hero.global_basis.z,.16)
+		if not strike(contact,power,hand.style=="knife",actor,hand.style):return
 		var cue: StringName=&"melee/punch" if hand.style=="fist" else StringName("melee/"+hand.style)
 		sound.play(cue,contact.global_position)
 		link.effect("hit",contact.global_position,cue)
@@ -460,6 +493,7 @@ func advance(delta: float, gear, blocked: bool) -> void:
 	if link.client():
 		threat=.35 if link.room.in_combat(link.room.multiplayer.get_unique_id()) else 0.
 		return
+	response.advance(delta,self)
 	_watch_all()
 	for wing in outposts.values():
 		if wing.number<100:continue

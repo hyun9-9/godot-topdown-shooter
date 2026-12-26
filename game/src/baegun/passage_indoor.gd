@@ -137,6 +137,7 @@ func _terrain(p: Vector2) -> float:
 
 
 func _floor(level: int, p: Vector2) -> float:
+	if level<0:return hall.below.bottom
 	return hall.y0 + level * Stair.RISE if level > 0 else _terrain(p)
 
 
@@ -146,6 +147,9 @@ func _progress(p: Vector2) -> float:
 
 ## 발밑의 실제 높이. y는 지금 발의 높이이며, 겹친 층과 계단 가운데 디딜 수 있는 면을 고른다.
 func height(p: Vector2, y: float) -> float:
+	if hall.below.on_flight(hall,p,y):
+		if hall.box.has_point(p):return hall.below.bottom+_progress(p)*Stair.RISE
+		return hall.below.bottom
 	if hall.count <= 1:
 		return _terrain(p)
 	var climb := (y + 0.45 - hall.y0) / Stair.RISE
@@ -161,9 +165,10 @@ func height(p: Vector2, y: float) -> float:
 
 ## x는 층, y는 계단 위인지(1). 계단은 아래층 번호로 부른다.
 func spot(local: Vector3) -> Vector2i:
-	if hall.count <= 1:
-		return Vector2i.ZERO
 	var p := Vector2(local.x, local.z)
+	if hall.below.on_flight(hall,p,local.y):
+		return Vector2i(-1,int(hall.box.has_point(p)))
+	if hall.count <= 1:return Vector2i.ZERO
 	if hall.box.has_point(p):
 		var flight := floori((local.y + 0.45 - hall.y0) / Stair.RISE - _progress(p))
 		return Vector2i(mini(flight, hall.count - 1), 1) if flight >= 0 else Vector2i.ZERO
@@ -178,7 +183,8 @@ func _toe(level: int) -> Vector3:
 
 # level층 계단을 다 올라 level+1층에 닿는 자리
 func _head(level: int) -> Vector3:
-	return Vector3(hall.foot.x + hall.direction * (Stair.RUN + LAND), hall.y0 + (level + 1) * Stair.RISE, hall.foot.y)
+	var p:=Vector2(hall.foot.x + hall.direction * (Stair.RUN + LAND),hall.foot.y)
+	return Vector3(p.x,_floor(level+1,p),p.y)
 
 
 ## from에서 to까지의 실내 길. ready가 거짓이면 아직 굽는 중이고, points에는 먼저 걸어도 되는 만큼만 담는다.
@@ -296,12 +302,13 @@ func refresh() -> bool:
 	return changed
 
 
+const NONE := -2 # -1은 지하 1층이다.
 func queued() -> int:
 	for level: int in levels:
 		var storey: Storey = levels[level]
 		if storey.state == Storey.QUEUED:
 			return level
-	return -1
+	return NONE
 
 
 ## 끝난 굽기를 지도에 올리고, 아직 굽는 층의 수를 돌려준다.
@@ -357,7 +364,14 @@ func start(level: int, live: Node3D, stand: Node3D) -> void:
 func _lay_floor(level: int, source: NavigationMeshSourceGeometryData3D) -> void:
 	var faces := PackedVector3Array()
 	var lift := 0.0
-	if level > 0:
+	if level<0:
+		var a:=hall.below.area
+		var p:=Vector3(a.position.x,0,a.position.y)
+		var x:=Vector3.RIGHT*a.size.x
+		var z:=Vector3.BACK*a.size.y
+		faces=PackedVector3Array([p,p+x,p+z,p+x,p+x+z,p+z])
+		lift=hall.below.bottom
+	elif level > 0:
 		if _slab.is_empty():
 			_slab = hall.upper_mesh(_outline, _house.roof).get_faces()
 		faces = _slab
@@ -375,13 +389,23 @@ func _lay_floor(level: int, source: NavigationMeshSourceGeometryData3D) -> void:
 		both.append_array(PackedVector3Array([a, b, c, a, c, b]))
 	if not both.is_empty():
 		source.add_faces(both, Transform3D(Basis.IDENTITY, Vector3.UP * lift))
-	if level == 0 and hall.count > 1:
+	if level in [0,-1] and not hall.below.kind.is_empty():
+		_hole(source,hall.box,lift if level<0 else hall.below.lip)
+		if hall.below.ladder.is_finite():_hole(source,hall.below.opening,hall.below.lip if level==0 else lift)
+	elif level == 0 and hall.count > 1:
 		var x0 := hall.foot.x
 		var x1 := x0 + hall.direction * HEADROOM
 		var z0 := hall.foot.y - Stair.HALF - 0.05
 		var z1 := hall.foot.y + Stair.HALF + 0.05
 		var low := PackedVector3Array([Vector3(x0, 0, z0), Vector3(x1, 0, z0), Vector3(x1, 0, z1), Vector3(x0, 0, z1)])
 		source.add_projected_obstruction(low, hall.y0 - 2.0, 5.0, false)
+
+
+func _hole(source:NavigationMeshSourceGeometryData3D, rect:Rect2, y:float) -> void:
+	var outline:=PackedVector3Array()
+	for pt in [rect.position,Vector2(rect.end.x,rect.position.y),rect.end,Vector2(rect.position.x,rect.end.y)]:
+		outline.append(Vector3(pt.x,0,pt.y))
+	source.add_projected_obstruction(outline,y-2.,5.,false)
 
 
 # 1층은 room.gd의 바닥처럼 지형 격자를 따라 자른다.

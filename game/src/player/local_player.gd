@@ -51,7 +51,7 @@ func _physics_process(delta: float) -> void:
 	var screen_right := camera.global_basis.x
 	var screen_down := screen_right.cross(Vector3.UP)
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	if character.driving:
+	if character.driving or character.climb:
 		character.move_direction = Vector3(input.x, 0, input.y)
 		character.look_direction = Vector3.ZERO
 		character.wants_aim = false

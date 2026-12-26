@@ -17,7 +17,7 @@ const Character := preload("res://src/character/character.gd")
 ## 맞았을 때 화면이 밀리는 거리 (m)와 흔들리는 빠르기 (rad/s), 잦아드는 빠르기 (1/s)
 const JOLT_DISTANCE := 0.13
 const JOLT_RATE := 38.0
-const JOLT_DECAY := 13.0
+const JOLT_DECAY := 4.2
 
 ## 아래 화면 길이(px)의 기준이 되는 화면 높이. 다른 해상도에서는 화면 높이에 비례한다
 const REFERENCE_HEIGHT := 720.0
@@ -40,9 +40,11 @@ var run_lead_enabled := true
 @onready var target: Character = get_node(target_path)
 
 var _focus := Vector3.ZERO
+var _ground_y := INF
 var _lead := Vector3.ZERO
 var _jolt := Vector3.ZERO
 var _jolt_time := INF
+var trauma := 0.0
 
 
 func _ready() -> void:
@@ -56,6 +58,7 @@ func _physics_process(delta: float) -> void:
 	var gap := _goal() + _lead - _focus
 	_focus += (gap - _held(gap)) * (1.0 - exp(-follow_rate * delta))
 	_jolt_time += delta
+	trauma = move_toward(trauma, 0.0, JOLT_DECAY * delta)
 	punch_zoom *= exp(-14.0 * delta)
 	_place()
 
@@ -72,6 +75,8 @@ func set_view(new_yaw: float, new_pitch: float, new_distance: float) -> void:
 ## 중간 과정 없이 인물에게 바로 맞춘다 (시작할 때, 순간 이동한 뒤)
 func snap() -> void:
 	_jolt_time = INF
+	trauma = 0.0
+	punch_zoom = 0.0
 	_lead = Vector3.ZERO
 	_focus = _goal()
 	_place()
@@ -80,21 +85,41 @@ func snap() -> void:
 
 ## 맞은 힘이 나아가는 세계 방향으로 화면을 짧게 민다. strength는 0~1
 func jolt(direction: Vector3, strength: float) -> void:
-	if not shake_enabled:
+	if not shake_enabled or strength <= 0.0:
 		return
 	# 앞뒤로 움직여도 보이지 않으므로 화면 평면에 눕힌다
 	var seen := global_basis.inverse() * direction
-	_jolt = global_basis * Vector3(seen.x, seen.y, 0.0).normalized() * JOLT_DISTANCE * strength
+	var axis := Vector3(seen.x, seen.y, 0.0).normalized()
+	if axis.is_zero_approx():
+		axis = Vector3.UP
+	# 작은 연속 충격이 큰 반동의 방향을 덮어쓰지 않도록 남은 힘을 합친다.
+	var power := minf(1.0, strength)
+	_jolt = (_jolt * trauma * trauma + global_basis * axis * power).normalized()
+	trauma = minf(1.0, sqrt(trauma * trauma + power))
 	_jolt_time = 0.0
 
 
 func set_shake(value: bool) -> void:
 	shake_enabled = value
 	_jolt_time = INF
+	trauma = 0.0
+	punch_zoom = 0.0
 
 
 func _goal() -> Vector3:
-	return target.global_position + Vector3.UP * focus_height
+	return view_anchor() + Vector3.UP * focus_height
+
+
+## 벽과 수관을 잘라 내는 높이도 같은 기준을 쓴다.
+func view_anchor() -> Vector3:
+	var at := target.global_position
+	# 같은 높이로 돌아오는 점프에서는 노면과 조준점이 상하로 출렁이지 않게 한다.
+	# 턱 아래로 떨어지는 구간과 더 높은 곳에 발을 디딘 뒤에는 새 높이를 따른다.
+	if not target.jumping:
+		_ground_y = at.y
+	else:
+		at.y = minf(at.y, _ground_y)
+	return at
 
 
 ## 달릴 때 앞서 볼 거리. 입력이 아니라 충돌 뒤 실제로 움직인 속도를 쓰므로 막히면 0이 된다
@@ -134,6 +159,9 @@ func _meters_per_pixel() -> float:
 
 func _place() -> void:
 	global_position = _focus + global_basis.z * distance * (1.0 - (punch_zoom if shake_enabled else 0.0))
-	if _jolt_time < 0.5:
-		# 카메라가 인물을 밀린 쪽으로 보이게 하려면 반대로 움직인다
-		global_position -= _jolt * exp(-JOLT_DECAY * _jolt_time) * cos(JOLT_RATE * _jolt_time)
+	if trauma > 0.0 and shake_enabled:
+		var phase := JOLT_RATE * _jolt_time
+		var side := global_basis.z.cross(_jolt)
+		# 첫 흔들림은 피격 방향으로, 그 뒤는 잔량의 제곱에 비례해 잦아든다.
+		global_position -= JOLT_DISTANCE * trauma * trauma * (
+				_jolt * cos(phase) + side * (0.32 * sin(phase * 1.67)))

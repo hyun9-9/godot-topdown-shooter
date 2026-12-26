@@ -45,8 +45,8 @@ func people() -> Array[Node3D]:
 	if solo: return solo.targets()
 	return game.fight._nearby(game.building,game.map)
 
-func _strike(who: Character, victim: Node3D, damage: float) -> void:
-	if solo: solo.strike(victim,damage,true,who)
+func _strike(who: Character, victim: Node3D, damage: float, direction: Vector3) -> void:
+	if solo: solo.strike(victim,damage,true,who,"shot",direction)
 	else: game.fight.resolve(who, victim, game.building, people(), "shot", damage)
 
 func ready_for(who: Character) -> bool:
@@ -204,5 +204,5 @@ func detonate(at: Vector3, who) -> void:
 			if not (solo.pvp() if solo else game.room.pvp) and (not owner_alive or actor != who): continue
 			actor.take_hit(power, (point-at).normalized(), point)
 		else:
-			if solo: solo.strike(actor,power,true,who)
+			if solo: solo.strike(actor,power,true,who,"blast",at.direction_to(point))
 			else: game.fight.resolve(who,actor,game.building,actors,"blast",power)

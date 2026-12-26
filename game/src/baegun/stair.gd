@@ -7,6 +7,7 @@ const MAX_SLOPE_GAP := 1.17
 const LIP := .94
 const RUN := 5.6
 const HALF := .87
+var below := preload("res://src/baegun/below_plan.gd").new()
 var foot := Vector2.INF
 var y0 := 0.0
 var count := 1
@@ -50,6 +51,7 @@ func choose(room, height: float) -> void:
 
 
 func clear_space(rect: Rect2) -> bool:
+	if below.ladder.is_finite() and below.opening.grow(1.1).intersects(rect):return false
 	return not foot.is_finite() or not box.grow(1.24).intersects(rect)
 
 
@@ -59,6 +61,7 @@ func crown() -> float:
 
 # 계단 위에서는 출발한 아래층을, 계단을 벗어나면 선 높이의 층을 돌려준다. 옥상은 count다.
 func location(p: Vector2, y: float) -> int:
+	if below.on_flight(self,p,y):return -1
 	if count<=1:return 0
 	var level := (y-y0)/RISE
 	if box.grow(.11).has_point(p):
@@ -70,7 +73,7 @@ func location(p: Vector2, y: float) -> int:
 func make_steps(holder: Node3D, level: int) -> Node3D:
 	var steps := Fixtures.new()
 	holder.add_child(steps)
-	var base := y0+level*RISE
+	var base := below.bottom if level<0 else y0+level*RISE
 	steps.position=Vector3(foot.x,base,foot.y)
 	if direction<0:steps.rotation.y=PI
 	var slope := atan2(RISE,RUN)

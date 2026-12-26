@@ -140,6 +140,12 @@ func guest() -> void:
 	# 개인 기록과 교전 표시는 서로 다른 채널로 온다. 첫 교전 표시 전의 빈 틈을 종료로 오인하지 않는다.
 	await until(func():return room.in_combat(room.multiplayer.get_unique_id()),"마지막 피격의 교전 상태")
 	check(not s.link.leave_room() and room.online(),"교전 중 퇴장 차단")
+	# 호스트의 전투 종료 표시가 오기 전에 스냅숏 수신이 잠깐 끊어진 경우
+	multiplayer_poll=false
+	var resume_at:=Time.get_ticks_msec()+650
+	while Time.get_ticks_msec()<resume_at:await process_frame
+	check(room.in_combat(room.multiplayer.get_unique_id()),"650ms 수신 중단 중 교전 유지")
+	multiplayer_poll=true
 	await until(func():return not room.in_combat(room.multiplayer.get_unique_id()),"교전 종료")
 	await connect_panel("leave")
 	check(not room.online(),"교전 종료 뒤 퇴장")

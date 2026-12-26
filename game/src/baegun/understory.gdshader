@@ -6,6 +6,8 @@ uniform vec3 focus;
 uniform float fade_start = 60.0;
 uniform float fade_end = 84.0;
 varying flat float plant;
+uniform sampler2D stone : filter_linear_mipmap, repeat_enable;
+varying vec2 rock_uv;
 
 void vertex(){
 	float part = UV.x;
@@ -16,6 +18,10 @@ void vertex(){
 	vec3 root = (MODEL_MATRIX*vec4(pivot,1.)).xyz;
 	size *= 1.-smoothstep(fade_start,fade_end,distance(CAMERA_POSITION_WORLD,root));
 	vec3 shape = VERTEX-pivot;
+	vec3 axis = abs(NORMAL.y)>.7 ? vec3(0.,0.,1.) : vec3(0.,1.,0.);
+	TANGENT = normalize(cross(NORMAL,axis));
+	BINORMAL = cross(TANGENT,NORMAL);
+	rock_uv = vec2(dot(shape,TANGENT),dot(shape,BINORMAL))*.86+fract(root.xz*.25);
 	// 발밑의 풀은 눕히고 바위는 낮춘다. 웅크리거나 쓰러진 인물도 가리지 않는다.
 	float press = (1.-smoothstep(.6,1.4,distance(root.xz,focus.xz)))*(1.-smoothstep(1.6,2.6,abs(root.y-focus.y)));
 	shape.y *= mix(1.,.14,press);
@@ -32,4 +38,12 @@ void fragment(){
 	if (plant>.5) NORMAL = normalize(mix(NORMAL,(VIEW_MATRIX*vec4(0.,1.,0.,0.)).xyz,.82));
 	ROUGHNESS = .95;
 	SPECULAR = .18;
+	vec4 relief = texture(stone,rock_uv);
+	float rock = 1.-step(1.5,UV.x);
+	NORMAL_MAP = vec3(mix(vec2(.5),relief.rg,rock),1.);
+	ALBEDO *= mix(1.,relief.a,rock*.62);
+	ROUGHNESS = mix(.95,relief.b,rock);
+	AO = mix(1.,relief.a,rock);
+	AO_LIGHT_AFFECT = .35;
+	BACKLIGHT = plant*COLOR.rgb*.24;
 }

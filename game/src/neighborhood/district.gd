@@ -133,6 +133,8 @@ var life := {}
 var party := {"active": false, "leader": 0, "members": 0, "stock": 0}
 var relations := {"방위대": "독립", "구청": "독립"}
 var clock := 0.0
+## 시간당 식수·식사·피로 소모 배율. 한기와 피해의 초당 수치는 그대로 둔다.
+var metabolic_rate := 1.0
 var attacks := 0
 var integrity := 3
 ## 방어선이 마지막으로 뚫린 습격의 번호. 0이면 뚫린 적이 없다.
@@ -379,7 +381,7 @@ func absent(seconds:float)->void:
 
 ## 생존 상태는 공유하고 각 지역의 습격과 시계는 해당 세계가 관리한다.
 func needs(seconds: float, outside: bool, running: bool, exposure: float) -> float:
-	var rate := 1.6 if running else 1.0
+	var rate := metabolic_rate * (1.6 if running else 1.0)
 	var work := seconds * rate
 	var safe_seconds := minf((1.0 - life.hunger) * 520.0, (1.0 - life.thirst) * 360.0) / rate
 	safe_seconds = minf(safe_seconds, (1.0 - life.fatigue) * 570.0 / rate)

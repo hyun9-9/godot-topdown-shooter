@@ -301,7 +301,7 @@ func reset() -> void:
 		rotation.y = deg_to_rad(route[0].looks[0])
 	_model.hide()
 	_model.position = Vector3.ZERO
-	_model.rotation = Vector3.ZERO
+	_model.basis = Basis.IDENTITY
 	_model.reset_weapon()
 	_model.set_motion(0.0, false)
 	_aim_line.hide()
@@ -1362,7 +1362,13 @@ func _place_model() -> void:
 	if tilt > 0.0:
 		_model.basis = Basis(Vector3.UP.cross(trauma.fall_direction), tilt)
 	else:
-		_model.rotation = Vector3(0.16 * sin(PI * _flinch / FLINCH_TIME), 0, 0)
+		var pulse := sin(PI * _flinch / FLINCH_TIME)
+		_model.basis = Basis(Vector3.RIGHT, 0.16 * pulse)
+		if _flinch > 0.0 and navigator.is_valid():
+			# 백운시 경비대의 장비를 포함한 외형에만 적용한다. 발과 피격 판정은 그대로 둔다.
+			var height := 1.0 - 0.024 * pulse
+			var width := 1.0 / sqrt(height)
+			_model.basis = _model.basis.scaled_local(Vector3(width, height, width))
 
 
 ## 조종 중인 인물에게 이 순찰병이 보이는지

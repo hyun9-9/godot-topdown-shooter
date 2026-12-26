@@ -397,7 +397,7 @@ func _restart() -> void:
 	_aim(false)
 	_hold([])
 	_point(SCREEN * Vector2(0.5, 0.2))
-	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
+	change_scene_to_file("res://src/main.tscn")
 	await scene_changed
 	current_scene.enter_map(&"TrainingYard")
 	await physics_frame

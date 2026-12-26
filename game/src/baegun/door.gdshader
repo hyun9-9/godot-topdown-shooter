@@ -29,6 +29,10 @@ void fragment(){
 			if(abs(x-.081)<.019 && abs(uv.y-.54)<.114) col=vec3(.91,.9,.75);
 		}
 		if(x<.006 || x>.484 || uv.y<.012)col*=.23;
+		float dust=smoothstep(.72,.94,uv.y)*(.1+.19*fract(sin(floor(uv.x*65.))*82.19));
+		col*=1.-dust;
+		if(abs(x-.47)<.008)col+=vec3(.13);
+		if(abs(x-.422)<.015 && (abs(uv.y-.18)<.029 || abs(uv.y-.74)<.029))col=vec3(.45,.43,.37);
 		if(state.x>.5 && x<.122 && abs(uv.y-.54)<.048){
 			col=vec3(.23,.065,.044);
 			if(x<.084 && abs(uv.y-.54)<.024)col=vec3(.99,.14,.04);

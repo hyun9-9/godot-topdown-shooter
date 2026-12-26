@@ -21,7 +21,10 @@ var rings := []
 var hall := Stair.new()
 var layers := []
 var stairs := []
-var active := -1
+const Basement := preload("res://src/baegun/basement.gd")
+var downstairs:Node3D
+var _cut_tiles := []
+var active := -2
 var surfaces := []
 var collision_only:=false # 경로 계산과 방장에게 안 보이는 방문자 실내는 충돌과 수납 정보만 쓴다.
 var fittings: Fixtures
@@ -53,6 +56,7 @@ func layout(patch, building: Dictionary) -> PackedVector2Array:
 			dims=dims.expand(point)
 		rings.append(vertices)
 	hall.choose(self,building.size_m)
+	hall.below.plan(self,hall)
 	return points
 
 
@@ -100,7 +104,32 @@ func setup(patch, building: Dictionary) -> void:
 			add_child(deck)
 			surfaces.append(deck)
 			stairs.append(hall.make_steps(self,i-1))
+	if hall.below.kind:
+		downstairs=hall.make_steps(self,-1)
+		downstairs.name="Downstairs"
+		_shaft(hall.box,"shaft")
+		if hall.below.ladder.is_finite():_shaft(hall.below.opening,"hatch")
+		Basement.rail(self)
 	level(0)
+
+
+func _shaft(rect:Rect2, slot:String) -> void:
+	_earth.set_shader_parameter(slot,Vector4(rect.get_center().x,rect.get_center().y,rect.size.x*.5,rect.size.y*.5))
+	var id:String=entry.id+slot
+	var c:=transform*Vector3(rect.get_center().x,0,rect.get_center().y)
+	var mid:Vector2=body.nw+Vector2(c.x,c.z)
+	for nw:Vector2 in body.relief.land_tiles:
+		if not Rect2(nw,Vector2(256,256)).grow(rect.size.length()*.5).has_point(mid):continue
+		var tile=body.relief.land_tiles[nw]
+		var offset:Vector2=body.nw-nw
+		tile.open(id,transform.translated(Vector3(offset.x,0,offset.y)),rect)
+		_cut_tiles.append([tile,id])
+
+
+func _exit_tree() -> void:
+	for cut in _cut_tiles:
+		if is_instance_valid(cut[0]) and cut[0].is_inside_tree():cut[0].close(cut[1])
+	_cut_tiles.clear()
 
 
 func height_at(p: Vector2) -> float:
@@ -137,6 +166,7 @@ func fits(r: Rect2) -> bool:
 
 
 func surface(p: Vector2) -> float:
+	if active==-1:return hall.below.bottom
 	return height_at(p)+.03 if active==0 else hall.y0+active*hall.RISE
 
 
@@ -152,6 +182,9 @@ func level(number: int) -> void:
 	_rooms=null
 	for j in surfaces.size():surfaces[j].visible=(j==active)
 	for j in stairs.size():stairs[j].visible=(j==active or j==active-1)
+	if downstairs:
+		downstairs.visible=active<=0
+		$Lining.visible=active==0
 	if fittings:
 		remove_child(fittings)
 		fittings.queue_free()
@@ -167,6 +200,12 @@ func level(number: int) -> void:
 	fittings.collision_only=collision_only
 	fittings.set_meta("impact_sound",&"wood" if floor_kind==&"wood" else &"metal")
 	add_child(fittings)
+	if active==-1:
+		floor_kind=&"concrete"
+		fittings.set_meta("impact_sound",&"concrete")
+		Basement.new().build(self)
+		fittings.finish()
+		return
 	_rooms=Builder.new(fittings,surface)
 	var kinds: Array=BOOK[entry.role]
 	var cells: Array[Vector2] = []
@@ -191,12 +230,17 @@ func level(number: int) -> void:
 		var side := 1 if p.x>0 else -1
 		var slot: int=fittings.holders.size()
 		var look: Dictionary=Habitat.look(entry.id,active,slot,entry.role)
+		var dining:=active==0 and hall.below.kind=="pantry"
+		var area:="" if not dining else ("hall" if total>=4 else str(["hall","kitchen","bath","store"][total]))
 		_shelf(p+Vector2(0,-1.81),kinds[total%kinds.size()],0,look)
 		if not entry.role in ["home","barracks","med"]:
-			_shelf(p+Vector2(side*1.72,.60),kinds[(total+1)%kinds.size()],-side*PI*.5,look)
-		_rooms.furnish(entry.role,p,side,slot,look,_has_pane(p))
-		if absf(p.x)>2.6 or entry.role in ["home","med","barracks","office"]:
-			_enclose(p,side,slot,look,cells)
+			if dining and area in ["kitchen","bath"]:
+				_shelf(p+Vector2(-side*1.39,.65),"medicine" if area=="bath" else "pantry",side*PI*.5,look)
+			else:_shelf(p+Vector2(side*1.72,.60),kinds[(total+1)%kinds.size()],-side*PI*.5,look)
+		if dining:_rooms.restaurant(p,side,slot,look,_has_pane(p),area)
+		else:_rooms.furnish(entry.role,p,side,slot,look,_has_pane(p))
+		if (dining and area!="hall") or absf(p.x)>2.6 or entry.role in ["home","med","barracks","office"]:
+			_enclose(p,side,slot,look,cells,area)
 		total+=1
 	# 좁은 주택과 긴 상점의 현관 양쪽에도 수납장을 둔다.
 	for p in [Vector2(-1.6,-1.37),Vector2(1.6,-1.37),Vector2(0,-2.9),Vector2(0,-2.05)]:
@@ -259,7 +303,7 @@ func _beyond(at: Vector2, cells: Array[Vector2], accent: bool) -> Array:
 
 
 # 옆방으로 0.95 m 문을 내고 앞쪽은 안쪽 1.63 m를 비운다. 문을 낸 벽의 긴 쪽은 예전 저장본의 벽 번호를 잇는다.
-func _enclose(p: Vector2, side: int, slot: int, look: Dictionary, cells: Array[Vector2]) -> void:
+func _enclose(p: Vector2, side: int, slot: int, look: Dictionary, cells: Array[Vector2], zone:="") -> void:
 	var middle := p+Vector2(side*2.24,0)
 	var next := p+Vector2(side*5,0)
 	var strip := Rect2(p+Vector2(side*2.95,-.9)-Vector2(.6,.75),Vector2(1.2,1.5))
@@ -279,7 +323,7 @@ func _enclose(p: Vector2, side: int, slot: int, look: Dictionary, cells: Array[V
 	var wall:=p+Vector2(side*.76,2.23)
 	if active!=0 or not entry.has("window") or absf(wall.y)>.6 or signf(wall.x)!=signf(to_local(body.to_global(entry.pane.origin)).x):
 		front=_wall(wall,Vector2(2.84,.13),_beyond(p+Vector2(0,5),cells,false),[look.accent,look.motif],look.wear)
-	if entry.role=="home" and Habitat.space(slot)=="bath":
+	if zone=="bath" or (entry.role=="home" and Habitat.space(slot)=="bath"):
 		var tile: Array=["cfdcdd",4]
 		_wall(p+Vector2(side*.35,.8),Vector2(.09,.7),tile if side>0 else own,own if side>0 else tile,0)
 		_wall(p+Vector2(side*1.26,-.35),Vector2(1.82,.09),tile,own,0)
@@ -304,6 +348,7 @@ func _wall(p: Vector2, size: Vector2, plus: Array, minus: Array, wear: int, orig
 	partitions.append({"id":key,"at":p,"size":size})
 	if body.relief.addresses.alterations.get(entry.id,{}).get("walls",{}).has(key):return false
 	if not collision_only:_rooms.panel(p,size,plus,minus,wear)
+	fittings.occlude(Vector3(p.x,surface(p)+1.92,p.y),Vector3(size.x if size.x>size.y else 0.,1.98,size.y if size.y>size.x else 0.))
 	fittings.block(Transform3D(Basis.IDENTITY,Vector3(p.x,surface(p)+.49,p.y)),Vector3(size.x,1.18,size.y))
 	return true
 
@@ -328,8 +373,10 @@ func _shelf(p: Vector2, kind: String, yaw: float, look: Dictionary, annex:=false
 		else:
 			Furnish.furnish(kind,fittings.detail,look)
 	fittings.block(fittings.frame.translated(Vector3.UP*height*.5),Vector3(1.57,height,.76))
-	fittings.detail(-.5,height+.03,.34,.19,.047,.11,"e6ad4b")
+	var marker := fittings.parts.size()
+	fittings.detail(-.5,height+.03,.31,.26,.047,.15,"e6ad4b")
 	fittings.frame=Transform3D.IDENTITY
 	_record(p,kind,height)
+	if not collision_only:fittings.tags[fittings.holders.back().id]={"marker":marker,"seen":0}
 	fittings.holders.back().original=old
 	if annex and entry.role=="home" and hall.count>1:fittings.holders.back().shared=true

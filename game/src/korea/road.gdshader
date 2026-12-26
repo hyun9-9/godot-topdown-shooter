@@ -9,6 +9,15 @@ float grain(vec2 p) {
 	a += dot(a, a.yzx + 19.19);
 	return fract((a.x + a.y) * a.z);
 }
+// 월드 원점은 256m 단위로 이동한다. 해시도 같은 주기로 이어 붙인다.
+float stains(vec2 p, float scale) {
+	vec2 base = floor(p*scale);
+	vec2 f = smoothstep(vec2(0.),vec2(1.),fract(p*scale));
+	vec2 a = mod(base,256.*scale);
+	vec2 b = mod(base+1.,256.*scale);
+	return mix(mix(grain(a),grain(vec2(b.x,a.y)),f.x),
+		mix(grain(vec2(a.x,b.y)),grain(b),f.x),f.y);
+}
 float line_mask(float d, float aa) {
 	return 1.0 - smoothstep(.07 - aa, .07 + aa, d);
 }
@@ -37,7 +46,13 @@ void fragment(){
 		if(divided) col = mix(col, vec3(.96,.55,.072), line_mask(x,aa));
 	}
 	if (COLOR.b > .5) col *= .56;
-	float texture_v = (grain(floor(surface_pos*13.))-.5) * .027;
-	ALBEDO = col + texture_v;
-	ROUGHNESS = .91;
+	float grit = stains(surface_pos,8.);
+	float stain = .56*stains(surface_pos,.25)+.28*stains(surface_pos,1.)+.16*grit;
+	float dark = smoothstep(.53,.79,stain);
+	float lane = abs(fract((UV.x+half_width)*max(lanes,1.)/(2.*max(half_width,.1)))-.5);
+	float tread = (1.-smoothstep(.03,.115,abs(lane-.26)))*step(kind,5.);
+	float fine = 1.-smoothstep(.04,.16,length(fwidth(surface_pos)));
+	ALBEDO = col*(1.+.16*(grit-.5)*fine-.19*dark-.085*tread);
+	ROUGHNESS = .91-.39*dark-.12*tread;
+	AO = 1.-.09*(1.-smoothstep(.0,.22,abs(edge)));
 }

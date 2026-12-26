@@ -52,6 +52,11 @@ func run()->void:
 	check(not await travel(roof,64) and room.to_local(probe.position).z>.12,"닫힌 현관을 통과하지 않음")
 	s.book.opened[address]=true
 	door.patch.refresh_doors()
+	var toe:Vector2=h.foot-Vector2(h.direction*.94,0)
+	var cellar:Vector3=room.to_global(Vector3(toe.x,h.below.bottom,toe.y))
+	check(await travel(cellar,280),"현관 밖에서 직접 지하주차장까지")
+	print("지하 ",room.to_local(probe.position))
+	if not failed:check(await travel(outside,280),"지하주차장에서 현관 밖까지")
 	check(await travel(roof,680),"현관 밖에서 옥상까지")
 	print("up ",distance," floors ",h.count," step ",largest)
 	if not failed:check(await travel(outside,680),"옥상에서 다시 현관 밖으로")

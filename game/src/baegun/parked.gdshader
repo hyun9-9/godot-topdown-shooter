@@ -29,4 +29,7 @@ void fragment(){
 	if (fade*.78>(mask+.5)*.25) discard;
 	ALBEDO=COLOR.rgb;
 	ROUGHNESS=.54;
+	float fresnel=pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),3.);
+	RIM=.34*fresnel;
+	RIM_TINT=.35;
 }

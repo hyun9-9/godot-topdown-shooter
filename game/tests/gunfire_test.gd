@@ -432,7 +432,7 @@ func _hud_shows_only_when_hurt() -> void:
 
 ## 시작 장면을 새로 열고 순찰병을 치운다
 func _restart() -> void:
-	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
+	change_scene_to_file("res://src/main.tscn")
 	await scene_changed
 	_player = current_scene.get_node("LocalPlayer").character
 	_bullets = current_scene.map.bullets

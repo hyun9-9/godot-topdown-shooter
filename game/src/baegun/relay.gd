@@ -1,5 +1,6 @@
 extends RefCounted
 ## 영구 변경과 개인 소지품은 순서가 보장되는 채널, 경비병 동작은 별도 채널로 보낸다.
+const Survivor := preload("res://src/baegun/survivor.gd")
 const Pose := preload("res://src/net/indoor_replica.gd")
 const Kit := preload("res://src/neighborhood/inventory.gd")
 var s
@@ -7,6 +8,7 @@ var room
 var link:
 	get:return s.link
 var dirty:=true
+var tags:={}
 var _motion:=0.
 var _period:=0.
 var _social:=0.
@@ -33,6 +35,7 @@ func setup(survival) -> void:
 
 func reset() -> void:
 	_traces.clear()
+	tags.clear()
 	_ready=false
 	_last.clear()
 	_rows.clear()
@@ -100,28 +103,47 @@ func publish(id:int,message:="",force:=false) -> void:
 	var bundle:={"poses":s.family.poses(m.actor),"life":stock.life,"kit":stock.gear.snapshot(),"look":{},"vehicles":{},"shelf":{},"drops":{}}
 	bundle.partners=s.citylife.partners.snapshot()
 	bundle.cars={}
+	bundle.reloading=[]
 	bundle.lamps={}
 	bundle.drive_notice=link.vehicles[id].notice
 	for peer in room.avatars:
 		var other=s.storage if peer==1 else link.guests[peer].stock
-		bundle.look[peer]=[other.gear.weapon,other.gear.worn,0 if peer==1 else link.guests[peer].shirt]
+		bundle.look[peer]=[other.gear.weapon,other.gear.worn,0 if peer==1 else link.guests[peer].shirt,
+				Survivor.style(s.profile) if peer==1 else link.guests[peer].style]
+		if s.field.guns.reloads.has(room.avatars[peer]):bundle.reloading.append(peer)
 		var car=s.scene.drive if peer==1 else link.vehicles[peer]
 		bundle.cars[peer]=car.snapshot()
 		bundle.lamps[peer]=s.citylife.flashlight if peer==1 else link.guests[peer].get("torch",false)
 		if room.avatars[peer].driving:bundle.vehicles[peer]=[car.speed,car._yaw]
+	# 참가자가 머무는 층의 표식만 전송한다. 다른 보관함의 내용물은 공개하지 않는다.
+	bundle.tags={}
+	if is_instance_valid(m.interior.inside) and m.interior.inside.fittings:
+		for item in m.interior.inside.fittings.holders:
+			if stock.shelves.has(item.id):bundle.tags[item.id]=stock.tag(item.id)
 	if m.inspected!="" and stock.shelves.has(m.inspected):
 		bundle.shelf[m.inspected]=stock.shelves[m.inspected]
-	for key in stock.drops:
-		var item:Dictionary=stock.drops[key]
-		if item.point.distance_to(link.absolute(m.actor))>58:continue
-		var inventory:Dictionary=stock.shelves[key]
-		if inventory.bag.is_empty() and inventory.supplies.is_empty():continue
-		bundle.drops[key]=item
-		bundle.shelf[key]=inventory
-		if bundle.drops.size()>=36:break
+	for key in nearby_drops(stock,link.absolute(m.actor)):
+		bundle.drops[key]=stock.drops[key]
+		bundle.shelf[key]=stock.shelves[key]
 	if force:bundle.reply=message
 	if room.send_world(bundle,true,id)!=OK:
 		push_error("백운시 참가자 물자 동기화 실패")
+
+
+## 오래된 꾸러미가 전송 한도를 차지해 발밑 물건이 사라지지 않게 한다.
+static func nearby_drops(stock,at:Vector3) -> Array:
+	var distance:={}
+	for key in stock.drops:
+		var gap:float=stock.drops[key].point.distance_squared_to(at)
+		if gap>58.*58.:continue
+		var inventory:Dictionary=stock.shelves[key]
+		if inventory.bag.is_empty() and inventory.supplies.is_empty():continue
+		distance[key]=gap
+	var keys:=distance.keys()
+	if keys.size()>36:
+		keys.sort_custom(func(a,b):return distance[a]<distance[b] if distance[a]!=distance[b] else a<b)
+		keys.resize(36)
+	return keys
 
 
 func tick(delta:float) -> void:
@@ -185,6 +207,35 @@ func effect(op:String,pos:Vector3,value) -> void:
 			room.send_world({"fx":op,"at":pos+room.wire_origin,"value":value},false,id)
 
 
+## 명중 확인은 공격자에게만 전송한다. 좌표로 인접한 다른 인물을 고르지 않는다.
+func confirm(actor, victim, way: Vector3, strength: float, melee: bool) -> void:
+	var peer=room.avatars.find_key(actor)
+	if not peer or not room._guests.has(peer):return
+	var key: Array
+	if victim.has_meta("identity"):
+		key=["guard",victim.get_meta("identity")]
+	elif victim.has_method("take_hit"):
+		key=["player",room.avatars.find_key(victim)]
+	elif s.family.identity(victim):
+		key=["kin",s.family.identity(victim)]
+	else:
+		key=["resident",s.citylife.residents._identity(victim),victim.generation]
+	room.send_world({"confirm":key,"way":way,"strength":strength,"melee":melee},true,peer)
+
+
+func _confirmed(key: Array) -> Node3D:
+	match key[0]:
+		"guard":
+			for guard in s.field.soldiers():
+				if guard.get_meta("identity","")==key[1]:return guard
+		"player":return room.avatars.get(key[1])
+		"kin":return s.family._bodies.get(key[1])
+		"resident":
+			var body=s.citylife.residents._bodies.get(key[1])
+			if body and body.generation==key[2]:return body
+	return null
+
+
 func apply_guards(delta:float) -> void:
 	for unit in s.field.units():
 		if unit.number>=0 and _rows.has(unit.number):_pose_unit(unit,delta)
@@ -220,6 +271,8 @@ func _effect(d:Dictionary) -> void:
 		"shot":
 			s.field._shot_fx.fire(at,value[0],true)
 			s.effects.muzzle(at,value[0])
+			s.brass.eject(at,value[0])
+			if link.hands.has(value[1]):link.hands[value[1]].kick()
 			if value[1]==room.multiplayer.get_unique_id():
 				s.walk.camera.jolt(-value[0],.19)
 				s.field.held.kick()
@@ -298,6 +351,8 @@ func receive(d:Dictionary) -> void:
 		s.board.markers()
 		if s.panel.active() and s.panel._view=="neighbors":s.board.show_report(false)
 	elif d.has("guards"):_rows[d.base]=d.guards
+	elif d.has("confirm"):
+		s.field.response.show_hit(s.hero,_confirmed(d.confirm),s.walk.camera,d.way,d.strength,d.melee)
 	elif d.has("fx"):_effect(d)
 	elif d.has("inspect"):
 		s.storage.shelves[d.inspect]=d.inv
@@ -330,6 +385,7 @@ func _profile(d:Dictionary) -> void:
 	if changed:s._sync()
 	stock.drops=d.drops
 	stock.shelves=d.shelf
+	tags=d.tags
 	if bags:s._refresh_drops()
 	if s.panel.active() and d.life.dead and s.panel._view!="lan":s.panel.close()
 	for id in d.look:
@@ -340,11 +396,14 @@ func _profile(d:Dictionary) -> void:
 			car.display_vehicle(d.vehicles.get(id,[]))
 			car.sync_parked(d.cars.get(id,{}))
 		if actor==s.hero:
+			s.field.held.loading=id in d.reloading
 			s.citylife.flashlight=d.lamps.get(id,false)
 			link.shirt(actor,d.look[id][2])
 			continue
+		link.hands[id].loading=id in d.reloading
 		actor.set_meta("torch",d.lamps.get(id,false))
 		if _outfits.get(id)==d.look[id]:continue
+		Survivor.skin(actor,Survivor.appearance(d.look[id][3]))
 		var kit:=Kit.new()
 		kit.worn=d.look[id][1]
 		kit.apply_to(actor.get_node("Model").wardrobe)

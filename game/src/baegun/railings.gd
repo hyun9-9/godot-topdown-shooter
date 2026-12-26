@@ -52,5 +52,6 @@ func finish(parent: Node3D) -> void:
 		mesh.set_instance_color(i,_boxes[i][1])
 	var railing := MultiMeshInstance3D.new()
 	railing.multimesh = mesh
+	railing.set_layer_mask_value(19,true)
 	parent.add_child(railing)
 	_boxes.clear()

@@ -262,7 +262,7 @@ func _only_in_the_parking_lot() -> void:
 
 ## 시작 장면을 새로 연다. 정확한 자리에 세우도록 키 입력은 끈다
 func _restart() -> void:
-	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
+	change_scene_to_file("res://src/main.tscn")
 	await scene_changed
 	_player = current_scene.get_node("LocalPlayer").character
 	_patrol = current_scene.map.patrol

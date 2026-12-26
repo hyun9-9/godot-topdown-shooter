@@ -30,7 +30,7 @@ func run()->void:
 	var matches:=0
 	var time_full:=0
 	var time_simple:=0
-	for i in den.hall.count:
+	for i in range(-1,den.hall.count):
 		var t:=Time.get_ticks_usec()
 		shown.level(i)
 		var middle:=Time.get_ticks_usec()
@@ -43,7 +43,7 @@ func run()->void:
 		total+=shown.fittings.holders.size()
 		holders[i]=shown.fittings.holders.duplicate(true)
 		den.want(i)
-	print("10 floors, full us ",time_full," collision only us ",time_simple)
+	print("B1 + 10 floors, full us ",time_full," collision only us ",time_simple)
 	shown.queue_free()
 	fast.queue_free()
 	await wait_ticks(2)
@@ -55,7 +55,7 @@ func run()->void:
 		if not level.usable():
 			check(false,"층 경로 없음 %d"%i)
 			continue
-		var origin:Vector3=den._head(i-1) if i else den.from_city(den.gate(false))
+		var origin:Vector3=den._toe(-1) if i==-1 else (den._head(i-1) if i else den.from_city(den.gate(false)))
 		for shelf in holders[i]:
 			var p:Vector3=shelf.pos
 			var path:=NavigationServer3D.map_get_path(level.map,origin,p,true)
@@ -64,6 +64,6 @@ func run()->void:
 			else:
 				print("no route ",i," ",shelf.id," ",p," ",path[-1] if path.size() else "-")
 	print("reachable ",matches,"/",total)
-	check(matches==total and total==160,"103동 보관함까지 실내 경로")
+	check(matches==total and holders[-1].size()==3 and total-holders[-1].size()==160,"103동 지하·지상 보관함까지 실내 경로")
 	if not failed:print("PASS baegun rooms")
 	quit(1 if failed else 0)

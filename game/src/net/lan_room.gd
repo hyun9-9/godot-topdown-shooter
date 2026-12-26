@@ -63,6 +63,8 @@ var _faction := 0
 var _deadline := 0
 var _ticks := 0
 var _serial := 0
+## 참가자가 마지막으로 받은 방장 판정. 시간 초과는 연결 종료에서 처리한다.
+var _reported_fighter := 0
 var _combat := {} # ID → 전투가 끝나는 시각 (ms)
 var _waiting := {} # 방장: 아직 입장하지 않은 연결 → 기한 (ms)
 var _stranded:={}
@@ -72,6 +74,9 @@ var _blow := {}
 var _spent := {}
 var _sent: Array[Dictionary] = [] # 참가자: 보낸 의도의 번호와 그때의 공통 좌표
 var _seq := 0
+var sync_jump := false
+var _pending_jump := false
+var _jump_seq := 0
 var _tracks := {} # 참가자: 남의 인물이 지나온 공통 좌표
 var _clock := 0.0
 
@@ -171,7 +176,7 @@ func mark_peer_combat(peer_id: int, seconds: float = 8.0) -> void:
 
 
 func in_combat(peer_id: int) -> bool:
-	return _combat.get(peer_id, 0) > Time.get_ticks_msec()
+	return (peer_id > 0 and peer_id == _reported_fighter) or _combat.get(peer_id, 0) > Time.get_ticks_msec()
 
 
 func action(what: String) -> void:
@@ -256,6 +261,7 @@ func _end(message := "") -> void:
 		_remove(id)
 	_peer.close()
 	_peer = null
+	_reported_fighter = 0
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	for table: Dictionary in [_combat, _waiting, _stranded, _guests, _alive, _blow, _spent, _tracks, factions]:
 		table.clear()
@@ -267,6 +273,8 @@ func _end(message := "") -> void:
 	_ticks = 0
 	_serial = 0
 	_seq = 0
+	_pending_jump = false
+	_jump_seq = 0
 	_clock = 0.0
 	avatars = {1: _hero}
 	_ending = false
@@ -387,6 +395,9 @@ func _send_snapshot() -> void:
 		var base: Vector3 = guest.base
 		var flags := int(c.state) | int(c.sprinting) << 3 | int(c.crouched) << 4 | int(c.wants_aim) << 5
 		flags |= int(c.exhausted) << 6 | int(in_combat(id)) << 7 | int(c.bleeding) << 8
+		if sync_jump:
+			# 착지와 예약 도약이 같은 틱이면 공중 여부가 바뀌지 않는다. 착지 횟수를 별도로 싣는다.
+			flags |= int(c.jumping) << 9 | c.landing_number << 10 | int(c.landed_fast) << 18
 		heads.append_array(PackedInt32Array([id, flags, guest.seq]))
 		bodies.append_array(PackedFloat32Array([at.x, at.y, at.z, base.x, base.y, base.z,
 			c.velocity.x, c.velocity.y, c.velocity.z, c.rotation.y, c.height, c.health.get(health_property),
@@ -462,13 +473,20 @@ func _intent(seq: int, move: Vector2, look: Vector2, flags: int) -> void:
 	if not _accept(id) or seq <= _guests[id].seq or seq > 0x7fffffff or not move.is_finite() or not look.is_finite():
 		return
 	var c: Character = avatars[id]
-	_guests[id] = {"seq": seq, "base": c.global_position + wire_origin, "heard": Time.get_ticks_msec()}
+	var last_jump: int = _guests[id].get("jump",0)
+	_guests[id] = {"seq": seq, "base": c.global_position + wire_origin, "heard": Time.get_ticks_msec(), "jump":last_jump}
 	c.move_direction = Vector3(move.x, 0.0, move.y).limit_length()
 	c.look_direction = Vector3(look.x, 0.0, look.y).normalized()
 	c.wants_run = flags & 1 != 0
 	c.wants_sprint = flags & 2 != 0
 	c.wants_crouch = flags & 4 != 0
 	c.wants_aim = flags & 8 != 0
+	# 자세와 도약 순서를 하나로 묶는다. 유실에 대비해 반복한 번호는 한 번만 받는다.
+	var jump := flags >> 4
+	if sync_jump and jump > last_jump and jump <= seq and seq - jump < 3:
+		_guests[id].jump = jump
+		if not c.wants_crouch:
+			action_requested.emit(id, "jump")
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -489,13 +507,21 @@ func _on_connected() -> void:
 	_enter.rpc_id(1, protocol_id, _faction, ticket)
 
 
+func queue_jump() -> void:
+	if sync_jump and online() and not _host:
+		_pending_jump = true
+
+
 func _guest_tick(delta: float) -> void:
 	if not _joined:
 		if Time.get_ticks_msec() > _deadline:
 			_end("방에서 응답이 없다.")
 		return
-	if _ticks % 2 == 0:
+	if _ticks % 2 == 0 or _pending_jump:
 		_seq += 1
+		if _pending_jump:
+			_jump_seq = _seq
+			_pending_jump = false
 		_sent.append({"seq": _seq, "at": _hero.global_position + wire_origin})
 		if _sent.size() > 90:
 			_sent.pop_front()
@@ -503,6 +529,8 @@ func _guest_tick(delta: float) -> void:
 		var look := Vector2(_hero.look_direction.x, _hero.look_direction.z).normalized()
 		var flags := int(_hero.wants_run) | int(_hero.wants_sprint) << 1
 		flags |= int(_hero.wants_crouch) << 2 | int(_hero.wants_aim) << 3
+		if _jump_seq > 0 and _seq - _jump_seq < 3:
+			flags |= _jump_seq << 4
 		_intent.rpc_id(1, _seq, move, look, flags)
 	# 스냅숏이 들쭉날쭉 와도 재생 시계는 고르게 흐른다
 	var target := _serial / SNAPSHOT_HZ - DELAY
@@ -531,14 +559,24 @@ func _replay(c: Character, track: Array, delta: float) -> void:
 	c.sprinting = alive and flags & 8 != 0
 	c.crouched = flags & 16 != 0
 	c.wants_aim = flags & 32 != 0
+	var was_airborne := c.jumping
+	c.jumping = alive and flags & 512 != 0
+	var landing_number := (flags >> 10) & 255
+	var landed := sync_jump and c.landing_number != landing_number
+	c.landing_number = landing_number
+	c.landed_fast = flags & (1 << 18) != 0
 	if alive:
 		c.state = clampi(flags & 7, 0, Character.State.CROUCH) as Character.State
 	var step := Vector2(c.global_position.x - from.x, c.global_position.z - from.z).length()
 	if step > SNAP:
 		c.reset_physics_interpolation()
 	elif alive:
-		c._count_steps(step, true, delta)
+		c._count_steps(step, not c.jumping and not was_airborne and not landed, delta)
 	var model := c.get_node("Model")
+	model.airborne = c.jumping
+	if alive and landed and step <= SNAP:
+		model.landing = 1.0
+		c.footstep.emit(c.global_position, c.landing_radius())
 	model.sprinting = c.sprinting
 	model.guarding = alive and c.wants_aim
 	model.pain = c.pain
@@ -650,10 +688,13 @@ func _snapshot(serial: int, heads: PackedInt32Array, bodies: PackedFloat32Array)
 		c.pain = f[15]
 		c._show_limp()
 		if c == _hero:
-			if flags & 128 != 0:
-				mark_combat(0.4)
+			# 다음 스냅숏이 늦더라도 로컬 타이머가 먼저 풀리지 않아야 한다.
+			# 별도로 요청한 로컬 전투 시간은 이 플래그로 지우지 않는다.
+			_reported_fighter = heads[row * HEAD] if flags & 128 != 0 else 0
 			_reconcile(heads[row * HEAD + 2], Vector3(f[3], f[4], f[5]))
 		elif _tracks.has(heads[row * HEAD]):
+			if _tracks[heads[row * HEAD]].is_empty():
+				c.landing_number = (flags >> 10) & 255
 			_tracks[heads[row * HEAD]].append({"time": serial / SNAPSHOT_HZ, "at": Vector3(f[0], f[1], f[2]),
 				"velocity": Vector3(f[6], f[7], f[8]), "yaw": f[9], "height": f[10], "flags": flags})
 

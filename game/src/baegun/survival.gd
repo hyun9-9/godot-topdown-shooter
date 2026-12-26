@@ -5,19 +5,23 @@ const Interior := preload("res://src/baegun/room.gd")
 const Plain := preload("res://src/ui/plain_label.gd")
 const GroundItems := preload("res://src/neighborhood/ground_items.gd")
 const Slot := preload("res://src/baegun/save_slot.gd")
+const Survivor := preload("res://src/baegun/survivor.gd")
 const SAVE := "user://baegun-v1.dat"
+var save_path := SAVE
+var profile := Survivor.DEFAULT.duplicate()
 var field := preload("res://src/baegun/garrison.gd").new()
 var panel := preload("res://src/ui/field_panel.gd").new()
 var status := Plain.new("",13)
 var combat := preload("res://src/ui/combat_hud.gd").new()
 var readout := preload("res://src/baegun/readout.gd").new()
-var prompt := Plain.new("",15,Color("fedb8a"))
+var prompt := Plain.new("",13,Color("fedb8a"))
 var toast := Plain.new("",15)
 const Community := preload("res://src/baegun/community.gd")
 const Session := preload("res://src/baegun/session.gd")
 var community := Community.new()
 var passage := preload("res://src/baegun/passage.gd").new()
 var filings:=preload("res://src/baegun/filings.gd").new()
+var brass := preload("res://src/baegun/casings.gd").new()
 var effects := preload("res://src/baegun/impact_fx.gd").new()
 var family := preload("res://src/baegun/relatives.gd").new()
 var board := preload("res://src/baegun/bulletin.gd").new()
@@ -29,6 +33,8 @@ var scene
 var walk
 var hero
 var book
+const Ladder:=preload("res://src/baegun/ladder.gd")
+var below_view:=preload("res://src/baegun/below_view.gd").new()
 var current: Interior
 var doors := []
 var near_door := {}
@@ -39,6 +45,7 @@ var _open := {}
 var _storing := false
 var _timer := 0.0
 var _limiter:AudioEffectHardLimiter
+var _open_amount:=0.
 var _focus := false
 var _old_distance := 24.
 var _original := Vector2.INF
@@ -52,6 +59,8 @@ func setup(owner_layer) -> void:
 	process_physics_priority=8
 	walk.add_child(field)
 	walk.add_child(effects)
+	brass.mixer=field.sound
+	walk.add_child(brass)
 	walk.add_child(filings)
 	passage.setup(self)
 	walk.shifted.connect(_shift_friends)
@@ -59,11 +68,14 @@ func setup(owner_layer) -> void:
 	field.family=family
 	field.setup(walk)
 	field.bullets.fired.connect(func(at:Vector3,way:Vector3,actor):
-		if not actor or not actor.has_method("is_seen") or actor.is_seen():effects.muzzle(at,way))
+		if not actor or not actor.has_method("is_seen") or actor.is_seen():
+			effects.muzzle(at,way)
+			brass.eject(at,way))
 	field.bullets.struck.connect(func(at:Vector3,n:Vector3,kind:String,actor):
 		if kind!="flesh":impact_at(at,n,impact_kind(kind,actor,at,n)))
 	community.setup(scene.city.sites,randi())
-	community.arrive(1,0)
+	community.arrive(1,scene.origin_choice,scene.start_site)
+	panel.faction=scene.origin_choice
 	walk.add_child(family)
 	link.setup(self)
 	board.setup(self)
@@ -104,6 +116,7 @@ func impact_kind(kind:String,actor,point:Vector3,n:Vector3)->StringName:
 func _shift_friends(offset:Vector3) -> void:
 	if not offset.is_zero_approx():
 		effects.shift(offset)
+		brass.shift(offset)
 		filings.shift(offset)
 		family.shift(offset)
 
@@ -113,6 +126,8 @@ func _lock() -> void:
 	walk.get_node("LocalPlayer").ui_blocked=blocked
 	scene._help.visible=not blocked
 	if blocked:
+		hero.cancel_jump_input()
+		field.response.clear_view()
 		field.primary=false
 		field.trigger=false
 		field.stomp=false
@@ -137,17 +152,18 @@ func _near_miss(point:Vector3,distance:float) -> void:
 
 
 func _hurt(amount: float, direction: Vector3) -> void:
-	if amount>0.:combat.show_hit(_screen(-direction))
+	if amount>0.:
+		combat.show_hit(_screen(-direction))
+		hero.recoil(direction,amount)
+		walk.camera.jolt(direction,clampf(amount*.022,.14,.86))
 	if link.client():
 		panel.close()
-		walk.camera.jolt(direction,.72)
 		return
 	if amount>0.0:
 		storage.life.bleeding=true
 		hero.bleeding=true
 		Stock.Medicine.Wounds.hit(storage.life,hero.wound_part(),amount)
 		field.threat=5.
-		walk.camera.jolt(direction,.72)
 		panel.close()
 		if hero.health.is_alive():note("B   붕대" if storage.life.bandage>0 else "출혈   ·   붕대 없음")
 
@@ -180,6 +196,7 @@ func _died(_direction: Vector3) -> void:
 
 
 func renew(origin:=-1) -> void:
+	field.response.reset()
 	if link.client():return
 	if origin<0:origin=community.campaign.players[0].origin
 	storage.district.rebirth()
@@ -290,6 +307,9 @@ func _update_drop_visibility() -> void:
 
 
 func _door_and_room() -> void:
+	# 장거리 이동으로 방이 든 구역이 먼저 해제돼도 이전 층의 소리·조명은 남기지 않는다.
+	if _focus and not is_instance_valid(current):
+		leave()
 	var p: Vector2=walk.at()
 	if p.distance_to(_last)>6 or _original!=walk.origin:
 		_original=walk.origin
@@ -310,13 +330,17 @@ func _door_and_room() -> void:
 		_old_distance=walk._goal_distance
 		walk._goal_distance=minf(_old_distance,15.5)
 		_focus=true
+		_open_amount=.32
+		walk.facade.set_shader_parameter("openness",_open_amount)
 	var loc := current.to_local(hero.global_position)
 	var pos := Vector2(loc.x,loc.z)
 	current.level(current.hall.location(pos,loc.y))
+	below_view.update(self)
 	walk.inside_surface=current.floor_kind if current.inside(pos) and not current.is_roof() else &""
 
 
 func leave() -> void:
+	below_view.clear(walk.camera)
 	if is_instance_valid(current):
 		if current.get_parent():current.get_parent().remove_child(current)
 		current.queue_free()
@@ -331,6 +355,19 @@ func leave() -> void:
 
 func _nearby() -> void:
 	target=find_item(hero,current,near_door)
+	if is_instance_valid(current) and current.fittings and not current.is_roof():
+		refresh_tags(current.fittings)
+
+
+## 3D 가구의 손잡이 표식만 갱신한다. 조사하기 전에는 전리품을 만들지 않는다.
+func refresh_tags(visible_furniture) -> void:
+	for key in visible_furniture.tags:
+		var item:Dictionary=visible_furniture.tags[key]
+		var state:int=link.relay.tags.get(key,0) if link.client() else storage.tag(key)
+		if item.get("seen",0)==state:continue
+		item.seen=state
+		var colors:=[Color("e6ad4b"),Color("514c41"),Color("8cd3bb")]
+		visible_furniture.batch.set_instance_color(item.marker,colors[state])
 
 
 func city_at(actor) -> Vector2:
@@ -403,6 +440,7 @@ func act(detail: bool) -> void:
 	_door_and_room()
 	_nearby()
 	if target.is_empty():
+		if not detail and Ladder.attach(hero,current):return
 		if not near_door.is_empty():toggle()
 		return
 	field.sound.play(&"field/latch",hero.position)
@@ -469,6 +507,9 @@ func _physics_process(delta: float) -> void:
 	_timer=maxf(0,_timer-delta)
 	var map_visible: bool=scene.chart.visible or scene.city.visible
 	var running:=not map_visible or link.room.online()
+	if _focus and _open_amount<1.:
+		_open_amount=move_toward(_open_amount,1.,delta*5.6)
+		walk.facade.set_shader_parameter("openness",_open_amount)
 	field.process_mode=Node.PROCESS_MODE_INHERIT if running else Node.PROCESS_MODE_DISABLED
 	if running:
 		citylife.partners.advance(delta)
@@ -492,6 +533,11 @@ func _physics_process(delta: float) -> void:
 		citylife.advance(delta,elapsed)
 		field.advance(delta,storage.gear,map_visible or panel.active() or storage.life.dead or citylife.restricted(hero))
 		link.advance(delta)
+		if not link.client():
+			field.held.loading=field.guns.reloads.has(hero)
+			for id in link.guests:
+				link.hands[id].loading=field.guns.reloads.has(link.guests[id].actor)
+		brass.step(delta)
 	board.update(delta)
 	var display := get_viewport().get_visible_rect().size
 	combat.visible=not map_visible
@@ -516,16 +562,24 @@ func _physics_process(delta: float) -> void:
 		prompt.text="사망     ·     ←   "+community.sites[citylife.start][0]+"   →\nEnter   재시작      1   시민      2   군인      3   정치"
 	elif not hero.driving:
 		var close_family:bool=family.near(link.owner,hero)
-		if not target.is_empty():
-			prompt.text=Stock.LABEL[target.kind]+"     E  챙기기   F  살펴보기"
+		if hero.climb:
+			prompt.text="비상 사다리    W 오르기   S 내려가기"
+		elif not target.is_empty():
+			prompt.text="◇  "+Stock.LABEL[target.kind]+"    E 챙기기   F 살펴보기"
 		elif not near_door.is_empty():
 			var state:=citylife.estate.status(near_door.d.id)
-			prompt.text=near_door.d.title+"    "+(state+"   F6" if state else ("E  문 닫기" if book.opened.has(near_door.d.id) else "E  문 열기"))
+			prompt.text="▯  "+near_door.d.title+"    "+(state+"   F6" if state else ("E  문 닫기" if book.opened.has(near_door.d.id) else "E  문 열기"))
 		elif citylife.stops.nearest(hero)>=0:prompt.text="보급함    F6  교통"
 		elif close_family:
 			prompt.text="가족     G  식량     F6  "+("대기" if family.following(link.owner) else "동행")
 		elif is_instance_valid(current):
-			prompt.text=current.entry.title+("    옥상    F6  생활" if current.is_roof() else "    %d층    N  휴식"%(current.active+1))
+			var h=current.hall
+			var pt:=current.to_local(hero.position)
+			var here:=Vector2(pt.x,pt.z)
+			if h.below.near_ladder(pt):prompt.text="↕  비상 사다리    E "+("올라가기" if current.active<0 else "내려가기")
+			elif h.below.kind and current.active<=0 and h.box.grow(1.9).has_point(here):
+				prompt.text="↑  지상 1층" if current.active<0 else "↓  지하 1층  ·  "+h.below.NAMES[h.below.kind]
+			elif current.is_roof():prompt.text="옥상    F6 생활"
 		elif field.near_post(hero):
 			prompt.text="군 통제구역"
 	for label in [prompt,toast]:
@@ -550,6 +604,9 @@ func key(code: Key) -> bool:
 	if not storage.life.dead and citylife.restricted(hero) and code in [KEY_V,KEY_B,KEY_N,KEY_E,KEY_F,KEY_X,KEY_R,KEY_H,KEY_G,KEY_F5,KEY_I]:
 		note("F6   동행")
 		return true
+	if hero.climb and code not in [KEY_T,KEY_ESCAPE]:return true
+	if code==KEY_E and link.client() and target.is_empty() and near_door.is_empty() and not scene.city.visible and not scene.chart.visible:
+		Ladder.attach(hero,current)
 	if link.key(code):return true
 	if storage.life.dead:
 		if code==KEY_ENTER:renew()
@@ -559,6 +616,9 @@ func key(code: Key) -> bool:
 		return true
 	if scene.city.visible or scene.chart.visible:return false
 	match code:
+		KEY_SPACE:
+			if not walk.get_node("LocalPlayer").ui_blocked:
+				hero.request_jump()
 		KEY_F1:scene.toggle_guide()
 		KEY_F6:citylife.open()
 		KEY_T:citylife.flashlight=not citylife.flashlight
@@ -594,14 +654,15 @@ func key(code: Key) -> bool:
 	return true
 
 
-func save_game(path:String=SAVE, closing:=false) -> bool:
+func save_game(path:String="", closing:=false) -> bool:
+	if path.is_empty():path=save_path
 	if link.client() or link.waiting:return false
-	if not closing and ((storage.life.dead and path==SAVE) or (not storage.life.dead and (field.threat>0 or not field.guns.live.is_empty()))):
+	if not closing and ((storage.life.dead and path==save_path) or (not storage.life.dead and (field.threat>0 or not field.guns.live.is_empty()))):
 		note("안전해진 뒤 저장")
 		return false
 	field.remember()
 	link.remember()
-	var state := {"format":3,"companions":family.snapshot(),"citylife":citylife.snapshot(),"society":community.snapshot(),"visitors":link.records,"at":absolute(),"doors":book.opened,"shelves":storage.shelves,"drops":storage.drops,
+	var state := {"format":3,"survivor":profile,"companions":family.snapshot(),"citylife":citylife.snapshot(),"society":community.snapshot(),"visitors":link.records,"at":absolute(),"doors":book.opened,"shelves":storage.shelves,"drops":storage.drops,
 		"guards":field.archive,"kit":storage.gear.snapshot(),"life":storage.life,"people":storage.district.people,
 		"clock":storage.district.clock,"health":hero.health.current,"limp":hero.limp,"limp_side":hero.limp_side,
 		"pain":hero.pain,"stamina":hero.stamina,"exhausted":hero.exhausted,"recovery_wait":hero.recovery_wait()}
@@ -610,7 +671,8 @@ func save_game(path:String=SAVE, closing:=false) -> bool:
 	return ok
 
 
-func load_game(path: String=SAVE, allow_backup:=false) -> bool:
+func load_game(path: String="", allow_backup:=false) -> bool:
+	if path.is_empty():path=save_path
 	if link.busy():
 		note("방을 닫은 뒤 불러오기")
 		return false
@@ -619,7 +681,7 @@ func load_game(path: String=SAVE, allow_backup:=false) -> bool:
 		return false
 	var slot:=Slot.read(path,walk.relief,scene.city.sites)
 	var backup:=false
-	if slot.is_empty() and (path==SAVE or allow_backup):
+	if slot.is_empty() and (path==save_path or allow_backup):
 		slot=Slot.read(path+".bak",walk.relief,scene.city.sites)
 		backup=not slot.is_empty()
 	if slot.is_empty():
@@ -631,12 +693,15 @@ func load_game(path: String=SAVE, allow_backup:=false) -> bool:
 	field.reset_posts()
 	passage.reset()
 	effects.clear()
+	brass.clear()
 	filings.clear()
 	field.clear_shots()
 	field.guns.clear()
 	field.threat=0
 	field.archive=data.guards
 	storage=slot.stock
+	profile=data.get("survivor",Survivor.DEFAULT).duplicate()
+	Survivor.skin(hero,profile)
 	community=slot.community
 	link.records=data.get("visitors",{})
 	link.release_visitors()
@@ -671,7 +736,7 @@ func load_game(path: String=SAVE, allow_backup:=false) -> bool:
 
 
 func locate(actor, p: Vector2, candidates: Array) -> Dictionary:
-	var best := 2.48
+	var best := 1.93
 	var closest := {}
 	var selected := {}
 	for rec in candidates:

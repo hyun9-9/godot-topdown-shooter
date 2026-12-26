@@ -31,6 +31,7 @@ func _stance(label: String) -> void:
 	var breath_range := Vector2(INF, -INF)
 	var behind := 0.0
 	var chin := 0.0
+	var pelvis := 0.0
 	for tick in 420:
 		model.animate(Vector3.ZERO, false, 0.0, DT)
 		if tick % 4 != 0:
@@ -39,6 +40,7 @@ func _stance(label: String) -> void:
 		var shoulder := (_joint("LeftArm") + _joint("RightArm")) * 0.5
 		var hips := _joint("Hips")
 		behind = maxf(behind, absf(hips.z - shoulder.z))
+		pelvis = maxf(pelvis, hips.z - (_joint("LeftFoot").z + _joint("RightFoot").z) * 0.5)
 		chin = maxf(chin, absf(_joint("Head").z - shoulder.z))
 		hip_range = Vector2(minf(hip_range.x, hips.x), maxf(hip_range.y, hips.x))
 		var height := shoulder.y - hips.y
@@ -50,12 +52,26 @@ func _stance(label: String) -> void:
 			var angle := rad_to_deg((knee - _joint(side + "UpLeg")).angle_to(ankle - knee))
 			knee_range = Vector2(minf(knee_range.x, angle), maxf(knee_range.y, angle))
 			drift = maxf(drift, ankle.distance_to(feet[i]))
-	_check(behind < 0.025 and chin < 0.015, label + " 어깨와 머리 정렬")
+	_check(behind < 0.015 and chin < 0.015, label + " 어깨와 머리 정렬")
+	_check(pelvis < 0.04, label + " 정지 시 발목보다 골반이 너무 앞으로 밀림")
 	_check(knee_range.x > 5.0 and knee_range.y < 19.0, label + " 무릎 " + str(knee_range))
 	_check(drift < 0.002, label + " 발 미끄러짐 " + str(drift))
 	_check(hip_range.y - hip_range.x > 0.013, label + " 무게 이동")
 	_check(breath_range.y - breath_range.x > 0.001, label + " 어깨 호흡")
 	_check(absf(_joint("LeftHand").z - _joint("RightHand").z) > 0.01, label + " 손 비대칭")
+
+
+# 방어 시 팔을 올려도 어깨가 뒤로 빠지지 않고, 뒷걸음에도 등이 뒤로 젖지 않아야 한다.
+func _guard_stance(label: String) -> void:
+	var rear := 0.0
+	for frame in 100:
+		model.guarding = frame < 75
+		var speed := 2.2 if frame >= 25 and frame < 75 else 0.0
+		model.animate(Vector3.BACK * speed, false, 0.0, DT)
+		model._apply(1.0)
+		var shoulders := (_joint("LeftArm") + _joint("RightArm")) * 0.5
+		rear = maxf(rear, _joint("Hips").z - shoulders.z)
+	_check(rear < 0.015, "%s 방어·후진 중 어깨가 %.1fcm 뒤로 젖음" % [label, rear * 100.0])
 
 
 func _curl(bone: String) -> float:
@@ -237,6 +253,7 @@ func _run() -> void:
 			model.animate(Vector3.ZERO, false, 0.0, DT)
 			model._apply(1.0)
 			_first_step(label)
+			_guard_stance(label)
 			if "--motion" in OS.get_cmdline_user_args():
 				_motion(label)
 			model.free()

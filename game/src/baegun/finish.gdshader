@@ -10,6 +10,8 @@ uniform sampler2D plan : source_color, filter_nearest, repeat_disable, hint_defa
 // 메시 좌표를 현관 기준 좌표로 옮긴다. xy는 회전, zw는 이동이다.
 uniform vec4 pose = vec4(1.,0.,0.,0.);
 // 공동 현관에서 이어지는 복도의 경계. 방 중심에서 안쪽으로 잰다.
+uniform vec4 shaft = vec4(0.);
+uniform vec4 hatch = vec4(0.);
 uniform float aisle = 0.;
 varying vec2 spot;
 
@@ -100,6 +102,7 @@ vec3 lay(int kind, vec2 p, vec3 tone, float px, out float rough){
 }
 
 void fragment(){
+	if (all(lessThan(abs(spot-shaft.xy),shaft.zw)) || all(lessThan(abs(spot-hatch.xy),hatch.zw))) discard;
 	float px=max(max(fwidth(spot.x),fwidth(spot.y)),.0004);
 	vec2 cell=floor(vec2(spot.x,-spot.y)/5.);
 	float side=cell.x<0.?-1.:1.;
@@ -133,7 +136,10 @@ void fragment(){
 		color=mix(color,vec3(.19,.16,.12)*(.7+.6*grime),wear*smoothstep(.46,.74,grime)*.72);
 		rough=mix(rough,.9,wear*.6);
 	}
-	ALBEDO=color*.6;
-	ROUGHNESS=rough;
+	float polish=cloud(spot*vec2(1.4,4.3))-.5;
+	float rub=cloud(spot*.67)*.65+cloud(spot*2.2)*.35;
+	float mark=smoothstep(.52,.83,rub);
+	ALBEDO=color*.6*(1.+.075*polish-.085*mark);
+	ROUGHNESS=clamp(rough+.11*polish+.095*mark,.12,.98);
 	SPECULAR=.35;
 }

@@ -14,7 +14,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	if change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene")) != OK:
+	if change_scene_to_file("res://src/main.tscn") != OK:
 		printerr("appearance_test: could not load the training yard")
 		quit(1)
 		return

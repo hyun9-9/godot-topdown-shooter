@@ -1,5 +1,6 @@
 extends RefCounted
 ## 백운시의 LAN 입장·퇴장과 방장 시뮬레이션. 접속 번호와 저장된 인물 번호를 분리한다.
+const Survivor := preload("res://src/baegun/survivor.gd")
 const Room := preload("res://src/net/lan_room.gd")
 const Roster := preload("res://src/net/roster.gd")
 const Stock := preload("res://src/baegun/stock.gd")
@@ -33,11 +34,14 @@ func setup(survival) -> void:
 	var branch:NodePath=s.scene.get_path()
 	tree.set_multiplayer(SceneMultiplayer.new(),branch)
 	room.name="BaegunLAN"
-	room.protocol_id=10333 # 차종과 품목 추가로 요청 번호가 바뀌었다.
+	room.protocol_id=10335 # 점프 요청과 명중 연출을 공유하는 버전
 	room.faction_count=3
 	room.setup(s.hero)
 	s.walk.add_child(room)
 	room.actions.append_array(["inspect","fire","stomp","drive","brake","sync","torch"])
+	room.sync_jump=true
+	s.hero.jumped.connect(room.queue_jump)
+	for i in Survivor.SEX.size()*Survivor.BUILD.size():room.actions.append("style_"+str(i))
 	for i in 9:room.actions.append("wheel"+str(i))
 	for item in preload("res://src/baegun/household.gd").ITEMS:
 		for prefix in ["use_","use_drop_"]:
@@ -98,6 +102,10 @@ func menu() -> void:
 	s.panel.open_lan(line,room.online() or waiting,room.local_addresses())
 
 
+func _return_path() -> String:
+	return RETURN if s.save_path==s.SAVE else s.save_path+".before-lan"
+
+
 func connect_room(op:String) -> void:
 	var panel=s.panel
 	panel.close()
@@ -108,7 +116,7 @@ func connect_room(op:String) -> void:
 		s.note("안전한 도보 상태에서 연결")
 		return
 	if op=="join":
-		if not s.save_game(RETURN):return
+		if not s.save_game(_return_path()):return
 		room.ticket=Roster.device("baegun_"+panel.address,panel.port) if panel.keep_survivor else ""
 		if panel.keep_survivor and room.ticket.is_empty():
 			notice("참가 인물을 보관할 수 없다.")
@@ -189,7 +197,7 @@ func added(id:int,actor,origin:int) -> void:
 		s.scene.select(-1)
 		s.scene._walk()
 		relay.reset()
-		room.action("sync")
+		room.action("style_"+str(Survivor.style(s.profile)))
 		notice("방에 참가했다.")
 		return
 	var hand:=Held.new()
@@ -208,6 +216,7 @@ func added(id:int,actor,origin:int) -> void:
 	var colors:=[1,2,3]
 	for other in guests.values():colors.erase(other.shirt)
 	member.shirt=colors[0]
+	member.style=Survivor.style(Survivor.DEFAULT)
 	var stock:=Stock.new()
 	stock.drops=s.storage.drops
 	stock.shelves=s.storage.shelves
@@ -234,6 +243,12 @@ func added(id:int,actor,origin:int) -> void:
 	sync_actor(id)
 	s.walk.visitors[id]=actor
 	s.walk.sync_visitors()
+	# 재접속 첫 물리 틱부터 지하실을 등록해야 지면 이탈 보정이 저장 높이를 덮지 않는다.
+	if not saved.is_empty():
+		var shared:=[s.current]
+		for other in guests.values():
+			if other.actor!=actor and is_instance_valid(other.interior.inside):shared.append(other.interior.inside)
+		member.interior.update(s,actor,shared)
 	actor.health.hurt.connect(_hurt.bind(id))
 	actor.health.died.connect(_died.bind(id))
 	actor.footstep.connect(_noise.bind(actor))
@@ -268,9 +283,10 @@ func _noise(pos:Vector3,radius:float,actor) -> void:
 		if guard.target==actor:guard.hear_step(pos,radius)
 
 
-func _hurt(amount:float,_direction:Vector3,id:int) -> void:
+func _hurt(amount:float,direction:Vector3,id:int) -> void:
 	if amount<=0 or not guests.has(id):return
 	var m:Dictionary=guests[id]
+	m.actor.recoil(direction,amount)
 	m.stock.life.bleeding=true
 	m.actor.bleeding=true
 	Stock.Medicine.Wounds.hit(m.stock.life,m.actor.wound_part(),amount)
@@ -358,7 +374,7 @@ func leave_room() -> bool:
 		s.note("전투 중에는 나갈 수 없다.")
 		return false
 	if room.hosting():
-		_saved_on_close=s.save_game(s.SAVE,true)
+		_saved_on_close=s.save_game(s.save_path,true)
 		if not _saved_on_close:
 			s.note("저장 실패 · 방 유지")
 			return false
@@ -367,12 +383,12 @@ func leave_room() -> bool:
 
 func closing() -> void:
 	if not _saved_on_close and is_instance_valid(s.hero) and s.is_inside_tree():
-		s.save_game(s.SAVE,true)
+		s.save_game(s.save_path,true)
 	_saved_on_close=false
 
 
 func ended() -> void:
-	s.get_tree().auto_accept_quit=true
+	s.get_tree().auto_accept_quit=not s.scene.campaign_mode or s.scene.get_parent().quick_session
 	waiting=false
 	s.panel.close()
 	if visiting:
@@ -383,7 +399,7 @@ func ended() -> void:
 		s.scene.drive.mirror=false
 		shirt(s.hero,0)
 		relay.reset()
-		if not s.load_game(RETURN):notice("개인 기록 복원 실패 · L로 수동 저장 복원")
+		if not s.load_game(_return_path(),true):notice("개인 기록 복원 실패 · L로 수동 저장 복원")
 		else:s.note("개인 세계로 돌아왔다.")
 	else:
 		s.walk.sync_visitors()
@@ -395,8 +411,15 @@ func request(id:int,op:String) -> void:
 	if not guests.has(id):return
 	var m:Dictionary=guests[id]
 	var actor=m.actor
-	if op=="sync":
+	if op=="sync" or op.begins_with("style_"):
 		if not m.has("synced"):
+			if op.begins_with("style_"):
+				var style:=op.trim_prefix("style_").to_int()
+				if style<0 or style>=Survivor.SEX.size()*Survivor.BUILD.size():return
+				m.style=style
+				Survivor.skin(actor,Survivor.appearance(style))
+				sync_actor(id)
+				relay.dirty=true
 			m.synced=true
 			relay.first(id)
 		return
@@ -430,6 +453,9 @@ func request(id:int,op:String) -> void:
 		return
 	if actor.driving:
 		if op.begins_with("wheel") or op=="brake":vehicles[id].controls(op)
+		return
+	if op=="jump":
+		actor.request_jump(true)
 		return
 	if op in ["fire","melee","stomp"]:
 		if m.cd>0:return
@@ -487,6 +513,7 @@ func operate(m:Dictionary,id:int,op:String) -> String:
 			return result
 		m.inspected=""
 		if item.is_empty():
+			if op=="interact" and s.Ladder.attach(actor,area.inside):return ""
 			if area.door.is_empty():return "문이나 수납장에 더 가까이"
 			return s.operate_door(actor,area.door)
 		actor.disturbance.emit(actor.position,4.)

@@ -29,6 +29,7 @@ var life: Dictionary:
 
 func _init() -> void:
 	district.start(10320000)
+	district.metabolic_rate=.5
 
 
 # 같은 규칙을 개인 저장과 방에 다시 들어올 인물에 적용한다.
@@ -74,8 +75,15 @@ func inventory(key: String, kind: String, role:="home") -> Dictionary:
 static func _profile(key: String, kind: String, role:="home") -> String:
 	var part: PackedStringArray=key.split("/")
 	if part.size()!=3 or part[0].contains("_-"):return "base"
-	if role!="home" or not kind in Household.ROOMS:return "public"
+	if part[1]=="-1" or role!="home" or not kind in Household.ROOMS:return "public"
 	return Habitat.profile(part[0],part[1].to_int(),part[2].to_int())
+
+
+## 색상만 계산한다. 열어 보지 않은 가구를 미리 채우지 않는다.
+func tag(key: String) -> int:
+	if not shelves.has(key):return 0
+	var pile:Dictionary=shelves[key]
+	return 1 if pile.bag.is_empty() and pile.supplies.is_empty() else 2
 
 
 func spare() -> Dictionary:

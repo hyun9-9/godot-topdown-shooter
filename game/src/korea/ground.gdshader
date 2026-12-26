@@ -1,12 +1,17 @@
 shader_type spatial;
 uniform sampler2D classes : filter_linear, repeat_disable;
 uniform bool has_detail = false;
+uniform sampler2D stone : filter_linear_mipmap, repeat_enable;
+uniform sampler2D river_image : source_color, filter_linear, repeat_disable, hint_default_black;
+uniform float reflection = 0.;
 uniform sampler2D detail : filter_nearest, repeat_disable;
 varying vec2 pos;
 varying vec3 facing; // 지표는 회전하지 않으므로 정점 법선이 곧 세계 방향이다
 void vertex() {
 	pos = VERTEX.xz;
 	facing = NORMAL;
+	TANGENT = normalize(cross(NORMAL,vec3(0.,0.,1.)));
+	BINORMAL = cross(TANGENT,NORMAL);
 }
 float hash2(vec2 p){
 	vec3 q = fract(p.xyx * vec3(.1031,.11369,.13787));
@@ -79,7 +84,16 @@ void fragment(){
 	vec2 site = UV*2048.; // 256m 셀 경계에서도 이어지는 좌표(m)
 	vec2 spread = fwidth(site);
 	float px = max(spread.x,spread.y);
+	// 4m 주기. 입사 방향은 접선 기준이고 데이터 맵에는 감마 보정을 하지 않는다.
+	vec2 dx = dFdx(site)*.25;
+	vec2 dz = dFdy(site)*.25;
+	ROUGHNESS = .97;
+	NORMAL_MAP = vec3(.5,.5,1.);
+	AO = 1.;
+	AO_LIGHT_AFFECT = .3;
 	bool land = has_detail && id>.5 && id<7.5;
+	// 바닷가는 토지색보다 완만하게 보간해 격자에서 직각으로 꺾이지 않게 한다.
+	float wet = share(ids,fract(tile),0.)+share(ids,fract(tile),8.);
 	if (land && min(min(ids.x,ids.y),min(ids.z,ids.w))>.5 && max(max(ids.x,ids.y),max(ids.z,ids.w))<7.5) {
 		// 2m 계단으로 보이던 숲과 밭의 경계를 자연스럽게 흔든다.
 		tile += (vec2(lattice(site*.25,512.),lattice(site*.25+vec2(91.,37.),512.))-.5)*1.5;
@@ -93,9 +107,9 @@ void fragment(){
 	if(land) {
 		float broad = lattice(site*.0625,128.);
 		float mid = lattice(site*.5,1024.);
-		float grit = hash2(floor(site*5.));
+		float grit = lattice(site*5.,10240.);
 		float fine = clamp(1.5-px*11.,0.,1.); // 0.2m 무늬가 화면 두 점보다 작아지면 지운다
-		n = broad*.14+mid*.08+hash2(floor(pos*8.))*.052;
+		n = broad*.14+mid*.08+.026+(hash2(floor(site*16.))-.5)*.038*fine;
 		float wood = share(ids,a,2.);
 		float bare = share(ids,a,1.);
 		float farm = share(ids,a,3.);
@@ -125,11 +139,59 @@ void fragment(){
 			mix(local_shade(q+ivec2(0,1)),local_shade(q+ivec2(1,1)),f.x),f.y);
 		ground = mix(ground,vec3(.155,.215,.097),smoothstep(.14,.85,cover.y+.07*(mid-.5)));
 		ground *= 1.-.72*cover.x;
+		vec4 rock = textureGrad(stone,site*.25,dx,dz);
+		float paving = share(ids,a,4.)+share(ids,a,5.);
+		float scuff = lattice(site*vec2(1.,4.),2048.);
+		float spot = smoothstep(.51,.75,patchy*.68+scuff*.18+grit*.14);
+		ground *= 1.+paving*((grit-.5)*.18*fine-.17*spot + .13*(scuff-.5)*fine);
+		ground *= mix(1.,rock.a,crag*.6);
+		NORMAL_MAP = vec3(rock.rg,1.);
+		NORMAL_MAP_DEPTH = mix(.045*fine,.94,crag);
+		ROUGHNESS = mix(.94-paving*(.1+.41*spot),rock.b,crag);
+		AO = (1.-.35*cover.x)*mix(1.,rock.a,crag);
 	} else {
 		n = noise(pos*.13)*.14 + noise(pos*1.7)*.08 + hash2(floor(pos*8.))*.052;
 	}
-	float water = float(id < .5 || id > 7.5);
-	if(water > .5) n += .15*noise(pos*vec2(.3,2.)+vec2(TIME*.2,0.));
 	ALBEDO = ground * (.86+n);
-	ROUGHNESS = mix(.97,.42,water);
+	if(wet > .01) {
+		// 2,048m 타일 양 끝의 위상을 맞춘다. 두 물결의 굴절이 겹치는 곳에 빛을 모은다.
+		vec2 p = site*(TAU/2048.);
+		float drift = 5.*lattice(site*.25+vec2(TIME*.09,0.),512.)+cos(dot(p,vec2(42.,-97.))-TIME*.31);
+		float u = dot(p,vec2(341.,203.))+TIME*.87+drift;
+		float v = dot(p,vec2(-189.,592.))-TIME*.71+1.5*sin(drift+.2*TIME);
+		vec2 swell = vec2(sin(u+sin(v)),cos(v+.65*sin(u)));
+		float near = 1.-smoothstep(.1,.48,px);
+		float chop = lattice(site*vec2(.5,2.)+vec2(.13,-.36)*TIME,1024.);
+		vec2 ripple = .52*swell+.38*near*vec2(cos(3.*v+u),sin(4.*u-v));
+		ripple += (chop-.5)*vec2(1.4,2.5);
+		// 2m 통행 격자는 그대로 두고 경계 셀 사이에 젖은 모래와 물빛을 섞는다.
+		float shore = 1.-wet;
+		float pebbles = lattice(site*2.,4096.);
+		float edge = wet+(.19*(pebbles-.5)+.055*swell.x);
+		float wash = smoothstep(.26,.83,edge);
+		float damp = smoothstep(.03,.47,edge)*(1.-smoothstep(.53,.91,edge));
+		vec3 bank = vec3(.184,.163,.114)*(.7+.55*pebbles);
+		ALBEDO = mix(ALBEDO,bank,damp);
+		float fold = abs(sin(2.*u+swell.y)+cos(2.*v+swell.x)+.44*sin(3.*u+v+drift));
+		float lace = (1.-smoothstep(.015,.09+px,fold))*near;
+		vec3 deep = vec3(.052,.163,.205);
+		vec3 shallow = vec3(.106,.257,.249);
+		float shoal = lattice(site*.125,256.);
+		vec3 bed = mix(deep,shallow,clamp(.64*shoal+shore,0.,1.));
+		// 카우스틱은 바닥의 반사색에만 적용해 해가 지면 같이 어두워진다.
+		bed *= 1.+.05*swell.x+.03*swell.y+lace*(.05+.36*shoal+.68*shore);
+		ALBEDO = mix(ALBEDO,bed,wash);
+		NORMAL_MAP = mix(NORMAL_MAP,vec3(.5+.021*ripple,1.),wash);
+		ROUGHNESS = mix(ROUGHNESS,.31+.092*(chop-.5),wash);
+		SPECULAR = mix(.5,.24,wash);
+		if (reflection>0.) {
+			vec2 screen = vec2(SCREEN_UV.x,1.-SCREEN_UV.y);
+			vec2 bend = ripple*vec2(.002,.006)*(.6+near);
+			vec3 reflected = texture(river_image,clamp(screen+bend,vec2(.002),vec2(.998))).rgb;
+			float rim = pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),3.);
+			float weight = reflection*(.24+.66*rim)*wash;
+			ALBEDO *= 1.-weight;
+			EMISSION = reflected*weight*vec3(.83,.94,1.);
+		}
+	}
 }

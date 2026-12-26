@@ -32,6 +32,8 @@ const FLASH_HOLD := 0.034
 const FLASH_FADE := 0.03
 const SMOKE_LIFE := 0.3
 const DUST_LIFE := 0.34
+## 백운시의 일괄 탄피 처리가 켜져 있으면 강체와 그 착지음을 중복 생성하지 않는다.
+var rigid_casings := true
 var _random := RandomNumberGenerator.new()
 var _sounds := {}
 var _last := {}
@@ -204,6 +206,7 @@ func fire(origin: Vector3, direction: Vector3, show_muzzle: bool) -> void:
 	fade.tween_callback(flash.hide)
 	fade.tween_interval(SMOKE_LIFE + 0.1)
 	fade.tween_callback(tip.queue_free)
+	if not rigid_casings:return
 	var right := direction.cross(Vector3.UP).normalized()
 	var brass: RigidBody3D = Casing.instantiate()
 	_spawn(brass, origin - direction * 0.55 + right * 0.075)
@@ -259,7 +262,10 @@ func streak(start: Vector3, end: Vector3) -> void:
 	if width.is_zero_approx():
 		width = _facing(along).x
 	_spawn(span, center)
-	span.global_basis = Basis(line, width * 0.16, along.cross(width))
+	var thickness := 0.16
+	if camera and camera.projection == Camera3D.PROJECTION_ORTHOGONAL:
+		thickness = clampf(camera.size * .009, .046, .16)
+	span.global_basis = Basis(line, width * thickness, along.cross(width))
 	var fade := span.create_tween()
 	fade.tween_interval(0.011)
 	fade.tween_method(func(alpha: float): paint.set_shader_parameter("fade", alpha), 1.0, 0.0, DECAY)

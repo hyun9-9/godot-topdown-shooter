@@ -3,6 +3,7 @@ render_mode cull_disabled;
 
 uniform vec2 cut_ids[12];
 uniform int cut_count;
+uniform float openness = 1.;
 uniform vec2 occupied = vec2(-2.);
 uniform float cut_height = 0.55;
 varying flat float cut;
@@ -11,11 +12,11 @@ uniform float pane_share = 0.4;
 void vertex() {
 	cut = 0.;
 	if (distance(COLOR.rg,occupied)<.003) {
-		VERTEX.y = min(cut_height,VERTEX.y);
+		if (UV2.x>0.) VERTEX.y = min(cut_height + (1.-openness)*1.2,VERTEX.y);
 		cut=2.;
 	}
 	for (int i=0; i<cut_count; i++) {
-		if (distance(COLOR.rg,cut_ids[i]) < .003) {
+		if (cut<1.5 && distance(COLOR.rg,cut_ids[i]) < .003) {
 			VERTEX.y = min(cut_height, VERTEX.y);
 			cut = 1.;
 			if (UV2.x > 0.) UV.y = VERTEX.y;
@@ -40,7 +41,7 @@ void fragment(){
 	vec3 pane = vec3(0.0);
 	vec2 fw = max(fwidth(UV),vec2(.002));
 	if (w < .0){
-		if(cut>1.5) discard;
+		if(cut>1.5 && (openness>=.99 || rand2(floor(FRAGCOORD.xy))<openness)) discard;
 		vec2 seam = abs(fract(UV*.25)-.5);
 		float lines = smoothstep(.479,.5,max(seam.x,seam.y));
 		color = mix(vec3(.233,.26,.262),vec3(.422,.395,.361),seed.y);
@@ -80,6 +81,14 @@ void fragment(){
 		color = mix(color, trim, span(p.x, win.x + 0.1, fw.x) * span(p.y - win.y + 0.05, 0.05, fw.y)); // 창턱
 		vec3 board = rnd < 0.4 ? vec3(0.05, 0.09, 0.13) : (rnd < 0.75 ? vec3(0.60, 0.55, 0.45) : vec3(0.38, 0.14, 0.08));
 		color = mix(color, board, float(shop) * span(p.x, win.x, fw.x) * span(p.y - v_grid.y * 0.87, v_grid.y * 0.08, fw.y)); // 1층 간판 띠
+		// 창턱 밑 빗물 자국, 벽체 이음부, 지면의 먼지 띠.
+		float streak=rand2(vec2(floor(UV.x*11.),seed.x));
+		float waterline=span(abs(p.x)-win.x,.082+.12*streak,fw.x);
+		float runoff=waterline*(1.-smoothstep(.03,.9,win.y-p.y))*step(p.y,win.y);
+		float damp=1.-smoothstep(1.2,1.94+.38*streak,UV.y);
+		float crust=rand2(floor(UV*vec2(4.,2.))+seed);
+		color*=1.-(.11+.18*crust)*damp-.31*runoff*(.5+.5*streak);
+		color*=1.-.17*span(abs(p.x)-win.x-.045,.044,fw.x)*step(win.y,p.y)*step(p.y,win.z);
 		float up = clamp((p.y - win.y) / (win.z - win.y), 0.0, 1.0);
 		float sheen = 0.2 * sin(UV.x * 0.45 + UV.y * 0.3 + seed.x * 6.28 + (eye.x + eye.y) * 2.5) + 0.6 * pow(1.0 - clamp(dot(NORMAL, eye), 0.0, 1.0), 3.0);
 		vec3 glass = mix(vec3(0.10, 0.24, 0.37), vec3(0.32, 0.49, 0.61), clamp(0.3 + 0.5 * up + sheen, 0.0, 1.0)); // 하늘빛 반사
@@ -101,7 +110,7 @@ void fragment(){
 		color = mix(color, trim * 1.08, span(top, 0.18, fw.y)); // 옥상 가장자리 두겁(지붕 UV에는 가장자리 거리가 없어 벽 상단에 표현)
 	}
 	ALBEDO = color;
-	EMISSION = pane * pane_power;
+	EMISSION = pane * pane_power * 1.46;
 	ROUGHNESS = mix(0.92, 0.12, gloss);
 	SPECULAR = mix(0.2, 0.65, gloss);
 }

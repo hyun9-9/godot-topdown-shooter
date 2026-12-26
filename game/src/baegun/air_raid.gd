@@ -313,11 +313,13 @@ var _moon := Basis.IDENTITY
 var _sunny := true
 var _aim_wait := 0.0
 var _env: Environment
+var optics := preload("res://src/baegun/optics.gd").new()
 var _air_energy := 0.72
 var _back_color := Color.BLACK
 ## 창문 불빛을 넣은 건물 재질. 셰이더가 바뀌어 넣지 못했으면 null이다
 var _panes: ShaderMaterial
 var _street: Array[SpotLight3D] = []
+var _porches: Array[SpotLight3D] = []
 var _next_street := 0.0
 var _bulb: OmniLight3D
 var _torch: SpotLight3D
@@ -328,6 +330,7 @@ var _blackout := false
 var _torch_on := false
 ## 전기가 들어온 정도, 실내에 들어온 정도, 탄착에 전등이 흔들리는 정도 (0~1)
 var _lit := 1.0
+var _deep := 0.0
 var _shelter := 0.0
 var _sag := 0.0
 ## 탄착이 하늘을 밝히는 정도 (0~1)
@@ -383,6 +386,8 @@ func setup(survival) -> void:
 	_keep_sky()
 	_panes = walk.facade
 	_build_lights()
+	add_child(optics)
+	optics.setup(walk,_env,_sun)
 	_build_sound()
 	_build_tracer()
 	var hud := CanvasLayer.new()
@@ -398,8 +403,10 @@ func update_scene(delta: float, hour: float, blackout: bool, flashlight: bool) -
 	if s == null or not is_inside_tree():
 		return
 	var inside: bool = not walk.inside_surface.is_empty()
-	if _fresh:
+	var first_light := _fresh
+	if first_light:
 		_fresh = false
+		_aim_wait = 0.
 		_blackout = blackout
 		_torch_on = flashlight
 		_lit = 0.0 if blackout else 1.0
@@ -415,6 +422,8 @@ func update_scene(delta: float, hour: float, blackout: bool, flashlight: bool) -
 	_flash = move_toward(_flash * exp(-7.0 * delta), 0.0, 0.002)
 	_sag = move_toward(_sag, 0.0, delta * 1.3)
 	_lit = move_toward(_lit, 0.0 if blackout else 1.0, delta * (6.0 if blackout else 1.6))
+	var below:bool=is_instance_valid(s.current) and s.current.active==-1
+	_deep=move_toward(_deep,1. if below else 0.,delta*3.9)
 	_shelter = move_toward(_shelter, 1.0 if inside else 0.0, delta * 2.4)
 	if _warm > 0:
 		_rehearse()
@@ -422,6 +431,8 @@ func update_scene(delta: float, hour: float, blackout: bool, flashlight: bool) -
 	_step_craters(delta)
 	_step_cues(delta)
 	_relight(delta, hour)
+	if first_light:
+		_sun.reset_physics_interpolation()
 	_carry_torch(flashlight)
 	_step_siren(delta)
 	_step_howl()
@@ -572,9 +583,23 @@ func _build_lights() -> void:
 		lamp.rotation.x=-PI*.5
 		lamp.light_color=Color("ffdeb1")
 		lamp.light_specular=.22
+		lamp.light_volumetric_fog_energy = 2.2
 		lamp.visible=false
 		add_child(lamp)
 		_street.append(lamp)
+	# 가까운 점포 두 곳만 차양 밑을 비춘다. 가로등과 별도라 골목에서도 입구를 찾을 수 있다.
+	for i in 2:
+		var porch := SpotLight3D.new()
+		porch.rotation.x = -PI*.5
+		porch.spot_range = 5.5
+		porch.spot_angle = 50.
+		porch.spot_angle_attenuation = 1.8
+		porch.light_color = Color("ffdb9f")
+		porch.light_specular = .28
+		porch.light_volumetric_fog_energy = 1.35
+		porch.visible = false
+		add_child(porch)
+		_porches.append(porch)
 	_bulb = OmniLight3D.new()
 	_bulb.light_color = Color("ffd39a")
 	_bulb.light_specular = 0.2
@@ -585,8 +610,12 @@ func _build_lights() -> void:
 	_torch = Torch.instantiate()
 	_torch.name = "Flashlight"
 	_torch.light_energy = 8.5
+	_torch.light_volumetric_fog_energy = 2.4
 	_torch.spot_range = 17.0
-	_torch.spot_angle = 30.0
+	_torch.spot_angle = 25.0
+	_torch.spot_angle_attenuation=3.6
+	_torch.shadow_enabled=true
+	_torch.shadow_bias=.018
 	_torch.rotation.x = -0.2
 	_torch.visible = false
 	hero.add_child(_torch)
@@ -631,6 +660,16 @@ func _relight(delta: float, hour: float) -> void:
 		_panes.set_shader_parameter(&"pane_share", share)
 	_light_room(delta, dusk * power)
 	_light_street(delta, dusk * power * (1.-_shelter))
+	walk.relief.supply(dusk*power,dark)
+	optics.light(_shelter,dark,h)
+	if is_instance_valid(s.current) and s.current.active==-1:
+		_env.background_mode=Environment.BG_COLOR
+		_env.background_color=Color("040911")
+		_env.fog_light_color=_env.background_color
+		_sun.light_energy=0.
+		_env.ambient_light_color=Color("aec8d2")
+		_env.ambient_light_energy=lerpf(.58,.35 if _torch_on else .47,_deep)
+		_bulb.visible=false
 
 
 func _light_street(delta:float, power:float) -> void:
@@ -639,23 +678,35 @@ func _light_street(delta:float, power:float) -> void:
 		station.streets._roof.set_shader_parameter("board_power",power)
 	if power<.015:
 		for lamp in _street:lamp.hide()
+		for porch in _porches:porch.hide()
 		_next_street=0.
 		return
 	for lamp in _street:lamp.light_energy=16.*power
+	for porch in _porches:porch.light_energy=3.8*power
 	_next_street-=delta
 	if _next_street>0.:return
 	_next_street=.28
+	var entries:Array[Vector3]=[]
 	var targets:Array[Vector3]=[]
 	for patch in walk.blocks.values():
 		for source:Vector3 in patch.streets._street_lights:
 			var p:Vector3=patch.position+source
 			if hero.position.distance_squared_to(p)<1600.:targets.append(p)
+		for sign: Node3D in patch._signs.values():
+			if not sign.visible:continue
+			var at := sign.global_transform*Vector3(0,-.94,1.24)
+			if hero.position.distance_squared_to(at)<900.:entries.append(at)
+	_place_lamps(_porches,entries)
+	_place_lamps(_street,targets)
+
+
+func _place_lamps(lamps: Array[SpotLight3D],targets: Array[Vector3]) -> void:
 	targets.sort_custom(func(a,b):return hero.position.distance_squared_to(a)<hero.position.distance_squared_to(b))
-	for i in _street.size():
-		_street[i].visible=i<targets.size()
+	for i in lamps.size():
+		lamps[i].visible=i<targets.size()
 		if i<targets.size():
-			_street[i].position=targets[i]
-			_street[i].reset_physics_interpolation()
+			lamps[i].position=targets[i]
+			lamps[i].reset_physics_interpolation()
 
 
 ## 해는 동쪽에서 떠서 남쪽을 지나 서쪽으로 진다. 빛이 꺼진 순간에만 달로 바꿔 그림자가 튀지 않는다
@@ -681,6 +732,12 @@ func _light_room(delta: float, power: float) -> void:
 	var spot := hero.position
 	if is_instance_valid(s.current) and s.current.is_inside_tree():
 		# 방은 5m 칸으로 나뉜다. 인물이 선 칸의 가운데에 등을 둔다.
+		var role:String=s.current.entry.role
+		var tint:=Color("ffcd94")
+		if role in ["med","rescue","office","police"]:tint=Color("c9e6ff")
+		elif role in ["barracks","arms","industrial","parts","tools"]:tint=Color("ddebd0")
+		elif role in ["store","food"]:tint=Color("ffedc5")
+		_bulb.light_color=_bulb.light_color.lerp(tint,1.-exp(-5.*delta))
 		var cell: Vector3 = s.current.to_local(spot)
 		cell.x = floorf(cell.x / 5.0) * 5.0 + 2.5
 		cell.z = floorf(cell.z / 5.0) * 5.0 + 2.5
@@ -696,6 +753,23 @@ func _carry_torch(on: bool) -> void:
 		Cue.play(self, &"field/latch", hero.position, -3.0)
 	_torch.visible = on and not hero.driving and hero.health.is_alive()
 	_torch.position.y = hero.height * 0.84
+	_torch.rotation.x=-lerpf(.2,.28,_shelter)
+	_torch.spot_range=lerpf(17.,11.5,_deep)
+	_torch.light_energy=lerpf(8.5,6.1,_deep)
+	# 손과 벽 사이가 좁을 때 광원이 벽 건너편으로 넘어가지 않는다.
+	if _torch.visible:
+		var origin:Vector3=hero.global_position+Vector3.UP*_torch.position.y
+		var delta:Vector3=hero.global_basis*Vector3(-.17,0,-.27)
+		var ray:=PhysicsRayQueryParameters3D.create(origin,origin+delta,1,[hero.get_rid()])
+		var hit:=hero.get_world_3d().direct_space_state.intersect_ray(ray)
+		var factor:=1.0 if hit.is_empty() else clampf((origin.distance_to(hit.position)-.045)/delta.length(),0.,1.)
+		_torch.position=Vector3(-.17*factor,_torch.position.y,-.27*factor)
+		# 잘라 그리는 벽의 윗부분도 빛을 가린다. 낮은 소품은 그림자 맵에 맡긴다.
+		var start:=_torch.global_position
+		ray.from=start
+		ray.to=start-hero.global_basis.z*_torch.spot_range
+		var wall:=hero.get_world_3d().direct_space_state.intersect_ray(ray)
+		if not wall.is_empty():_torch.spot_range=minf(_torch.spot_range,start.distance_to(wall.position)+1.15)
 
 
 static func _mix(track: Array[float], i: int, f: float) -> float:

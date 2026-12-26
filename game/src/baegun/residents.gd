@@ -901,6 +901,38 @@ func _season(people: PackedVector2Array) -> void:
 		else:
 			_work[kin_id] = task
 	_escort(people, true)
+	_mutual_aid()
+
+
+## 평온한 권역의 구호. 시민이 실제로 가진 물품 한 개와 세력 비축분 한 개를 쓴다.
+## 오래된 가족과 새 가족이 함께 살면 매번 다른 순서로 돕는다.
+func _mutual_aid() -> void:
+	var war = s.community.campaign
+	var families: Dictionary = s.community.kin.records
+	var ids := families.keys()
+	ids.sort()
+	var served := {}
+	for i in ids.size():
+		var kin: Dictionary = families[ids[(i + _wave) % ids.size()]]
+		if not kin.alive or kin.has("fall") or served.has(kin.zone):continue
+		var land: Dictionary = war.zones[kin.zone]
+		if land.owner < 0 or land.unrest > 1:continue
+		var group: Dictionary = war.orgs[land.owner]
+		if group.stock <= 3 or group.members == 0:continue
+		var need := "food" if kin.food == 0 else ("bandage" if kin.health < 45 else "")
+		if need.is_empty():continue
+		for id in COUNT:
+			var rec := _people[id]
+			if rec.hp < 50 or rec.stock < 2 or rec.bound >= 0 or refuge.trips.has(id):continue
+			if _zone(rec.site) != kin.zone or _goods(id)[0] != need:continue
+			if rec.org >= 0 and rec.org != land.owner:continue
+			rec.stock -= 1
+			group.stock -= 1
+			served[kin.zone] = true
+			if need == "food":kin.food += 1
+			else:kin.health += 6
+			kin.note = "%s 주민이 %s 지원으로 %s 건넸다." % [_site_name(rec.site),_holder(land.owner),"식량을" if need=="food" else "붕대를"]
+			break
 
 
 func _settle(id: int, site: int) -> void:

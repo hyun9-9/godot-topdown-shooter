@@ -10,8 +10,12 @@ const NAMES := {
 	"tools":["삼거리철물","동네공구","대성철물","우리설비"],
 	"office":["새봄기획","다온사무소","동림상사","한결인쇄"],
 	"police":["치안센터"],
+	"parts":["백운카센터","한길정비","동양부품"],
+	"industrial":["한성공업","신흥금속","유진물류"],
+	"rescue":["안전센터"],"station":["교통안내소"],
 }
-const TONES := {"store":"19564e","food":"ac452b","med":"116d71","tools":"334466","office":"544761","police":"244979"}
+const TONES := {"store":"19564e","food":"ac452b","med":"116d71","tools":"334466","office":"544761","police":"244979","industrial":"414b54","parts":"814930","rescue":"a73728","station":"224f75"}
+var debris
 var _props:=Props.new()
 var _placed:Array[Vector2]=[]
 var footprints:Array[PackedVector2Array]=[]
@@ -101,6 +105,7 @@ func _clear(patch, p:Vector2) -> bool:
 
 
 func build(patch) -> void:
+	debris=preload("res://src/baegun/kerb.gd").new()
 	var here:Vector2=STOP-(patch.nw-patch.relief.START)
 	if Rect2(0,0,256,256).has_point(here):_shelter(patch,here)
 	for way in patch.source.roads:
@@ -116,12 +121,25 @@ func build(patch) -> void:
 			var p:Vector2=(a+b)*.5+normal*(way.size_m*.5+1.38)
 			if not _clear(patch,p):continue
 			var yaw:=atan2(-normal.x,-normal.y)
+			debris.scatter(patch,p,yaw,seed_value)
+			if not debris.wreck.is_finite() and seed_value%7==0 and a.distance_to(b)>26. and way.type>=4:
+				var at:=p+normal*.31
+				var forward:=a.direction_to(b)
+				if _clear(patch,at) and _clear(patch,at+forward*2.) and _clear(patch,at-forward*2.):
+					var pose:Transform3D=debris.wreck_at(patch,at,yaw+PI*.5)
+					_solid(patch,pose.translated_local(Vector3.UP*.63),Vector3(1.82,1.26,4.1))
+					_placed.append(at)
+					break
 			match seed_value%10:
 				0:_place(patch,"hydrant",p,yaw,Vector3(.48,.79,.42))
 				1:_place(patch,"bench",p,yaw,Vector3(1.8,.76,.58))
 				2,3:_place(patch,["pine","tall","oak"][seed_value%3],p,yaw,Vector3(.32,1.9,.32))
 				_:_place(patch,"lamp",p,yaw,Vector3(.29,7.7,.29))
 			break
+	for b in patch.entries:
+		if b.entry.site==0 or b.entry.id==preload("res://src/baegun/below_plan.gd").SHOP:
+			debris.threshold(patch,b.entry)
+	debris.finish(patch)
 	_props.finish(patch,145.)
 	if patch.has_node("shelter"):
 		var model:MultiMeshInstance3D=patch.get_node("shelter")
@@ -160,16 +178,21 @@ func signs(patch, at:Vector2) -> void:
 				var pos:Vector2=d.at+d.out*.115
 				board.position=Vector3(pos.x,patch.relief.altitude(patch.nw+pos)+2.79,pos.y)
 				board.rotation.y=atan2(d.out.x,d.out.y)
-				patch.relief._panel(board,Vector3.ZERO,Vector3(width,.72,.18),Color(TONES[d.role]))
+				patch.relief.lightbox(board,Vector3(width,.72,.18),Color(TONES[d.role]))
 				if d.role in ["store","food"]:
 					_canopy(board,width,d.role=="store")
 				else:
 					patch.relief._panel(board,Vector3(0,-.41,.16),Vector3(width,.11,.58),Color("f4d8a1"))
+				if d.role in ["med","rescue"] and width>=2.9:
+					var hinge:=Vector3(width*.5-.12,.38,.61)
+					patch.relief._panel(board,hinge,Vector3(.12,.78,.78),Color("e9eee7"))
+					for size in [Vector3(.15,.56,.16),Vector3(.15,.16,.56)]:
+						patch.relief._panel(board,hinge,size,Color("196854"))
 				var deck:MeshInstance3D=patch.relief._entry_tiles(patch,patch.nw,d.at,d.out,width*.5,1.54)
 				var letters:=Label3D.new()
 				var words:Array=NAMES[d.role]
-				letters.text=words[absi(hash(d.id))%words.size()]
-				letters.modulate=Color("fff7de")
+				letters.text=d.title if ("은행" in d.title or "식당" in d.title) else words[absi(hash(d.id))%words.size()]
+				patch.relief.letter(letters,Color("fff7de"))
 				letters.font_size=56
 				letters.outline_size=0
 				letters.pixel_size=minf(.007,(width-.28)/(56.*letters.text.length()))

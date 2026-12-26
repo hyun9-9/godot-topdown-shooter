@@ -280,7 +280,7 @@ func _bake() -> void:
 	var chosen: Indoor = null
 	for den: Indoor in _dens.values():
 		busy += den.collect()
-		if chosen == null and den.queued() >= 0 and den.present():
+		if chosen == null and den.queued() != Indoor.NONE and den.present():
 			chosen = den
 	if chosen == null or busy >= BAKES:
 		return

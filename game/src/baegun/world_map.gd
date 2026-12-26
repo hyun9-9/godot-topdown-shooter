@@ -7,6 +7,12 @@ signal resume
 
 const MAP := preload("res://data/baegun/city.png")
 const AREA := 20000.0
+const Atlas:=preload("res://src/korea/atlas.gd")
+const Relief:=preload("res://src/baegun/relief.gd")
+var atlas:Atlas
+var relief:Relief
+var _terrain:=Control.new()
+var _footprints:=0
 const INK := Color("183739")
 const PAPER := Color("f7f3e6")
 const RED := Color("c34327")
@@ -38,6 +44,13 @@ var _hover := -1
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	_terrain.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	_terrain.show_behind_parent=true
+	_terrain.material=ShaderMaterial.new()
+	_terrain.material.shader=preload("res://src/baegun/aerial.gdshader")
+	_terrain.draw.connect(_base)
+	add_child(_terrain)
+	_terrain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(queue_redraw)
 
 
@@ -75,8 +88,48 @@ func _marker(pos: Vector2, i: int, radius: float) -> void:
 	_text(pos+Vector2(-14,4),"%02d"%(i+1),11,Color.WHITE,28,HORIZONTAL_ALIGNMENT_CENTER)
 
 
+func _base() -> void:
+	if _window.size.x<2:return
+	var extent:=Vector2.ONE*MAP.get_width()/_zoom
+	var src:=Rect2(_center/AREA*MAP.get_width()-extent*.5,extent)
+	_terrain.draw_texture_rect_region(MAP,_window,src)
+
+
+func _blocks() -> void:
+	_footprints=0
+	if not atlas or not relief or _zoom<12.:return
+	var ratio:=_window.size.x*_zoom/AREA
+	var roofs:=[]
+	for key in atlas.nearby(_center+Relief.START,AREA*.5/_zoom):
+		var offset:=Atlas.corner(key)-Relief.START
+		var cell:=relief.addresses.augment(atlas.read(key),offset)
+		draw_set_transform(screen(offset),0.,Vector2.ONE*ratio)
+		for road in cell.roads:
+			if road.flags&32 or road.pts.size()<2:continue
+			draw_polyline(road.pts,Color("666867"),maxf(road.size_m,1./ratio),true)
+		roofs.append([offset,cell.buildings])
+	for item in roofs:
+		var pos:=screen(item[0])
+		for b in item[1]:
+			if b.roof.is_empty():continue
+			var shadow:=Vector2(.4,.68)*minf(12.,b.size_m*.48)
+			draw_set_transform(pos+shadow*ratio,0.,Vector2.ONE*ratio)
+			RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),b.roof,b.pts,PackedColorArray([Color(0.035,.06,.09,.55)]))
+			draw_set_transform(pos,0.,Vector2.ONE*ratio)
+			var tint:Color=[Color("bdbcb0"),Color("aaa399"),Color("b1b5b4"),Color("718a99"),Color("9d9d94")][b.type-16]
+			tint=tint.lightened(float(absi(hash(b.osm))%8)*.03)
+			RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),b.roof,b.pts,PackedColorArray([tint]))
+			_footprints+=1
+	draw_set_transform(Vector2.ZERO)
+	# 출발지 주변의 지하 출입 건물은 현관에 표기한다.
+	for row in [[Vector2(9449.34,7926.03),"청솔식당"],[Vector2(9290.31,7389.16),"농협은행"]]:
+		var spot:=screen(row[0])
+		if _window.grow(-38).has_point(spot):
+			draw_rect(Rect2(spot-Vector2(34,10),Vector2(68,20)),INK)
+			_text(spot+Vector2(-34,4),row[1],11,PAPER,68,HORIZONTAL_ALIGNMENT_CENTER)
+
+
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO,size),Color("0e2225"))
 	# 헤드리스, 최소화 등 뷰포트가 아직 없는 프레임은 투영하지 않는다.
 	if size.x<320 or size.y<240:
 		_window = Rect2(Vector2.ZERO,Vector2.ONE)
@@ -85,9 +138,8 @@ func _draw() -> void:
 	var span := minf(size.y,size.x-side)
 	var left := floorf((size.x-side-span)*.5)
 	_window = Rect2(Vector2(left,(size.y-span)*.5),Vector2.ONE*span)
-	var extent := Vector2.ONE*MAP.get_width()/_zoom
-	var src := Rect2(_center/AREA*MAP.get_width()-extent*.5,extent)
-	draw_texture_rect_region(MAP,_window,src)
+	_terrain.queue_redraw()
+	_blocks()
 	if track.size()>1:
 		var line := PackedVector2Array()
 		for p in track:
@@ -128,19 +180,19 @@ func _draw() -> void:
 		draw_rect(Rect2(left,_window.end.y,span,_window.position.y+1),INK)
 	var north := _window.position+Vector2(28,27)
 	draw_circle(north,18,PAPER,true,-1,true)
-	_text(north+Vector2(-5,-1),"N",12,INK)
+	_text(north+Vector2(-5,-1),"북",12,INK)
 	draw_colored_polygon(PackedVector2Array([north+Vector2(-5,10),north+Vector2(0,1),north+Vector2(5,10)]),RED)
 	var bar := _window.position+Vector2(16,span-33)
-	var km := 2 if _zoom<1.8 else 1
-	var pixels := km*_zoom*span/20.0
+	var meters:=2000 if _zoom<1.8 else (1000 if _zoom<5. else (250 if _zoom<18. else (100 if _zoom<36. else 50)))
+	var pixels := meters*_zoom*span/AREA
 	draw_rect(Rect2(bar,Vector2(pixels+55,22)),PAPER)
 	draw_line(bar+Vector2(7,11),bar+Vector2(7+pixels,11),INK,3)
-	_text(bar+Vector2(14+pixels,15),"%d km"%km,11,INK)
+	_text(bar+Vector2(14+pixels,15),("%d km"%int(meters/1000.) if meters>=1000 else "%d m"%meters),11,INK)
 	draw_rect(Rect2(right,0,side,size.y),PAPER)
 	var header := clampf(size.y*.123,59,105)
 	var bottom := clampf(size.y*.215,110,164)
 	draw_rect(Rect2(right,0,side,header),INK)
-	_text(Vector2(right+19,header*.38),"103    /    BAEGUN CITY",12,SAND)
+	_text(Vector2(right+19,header*.38),"103    /    지형도",12,SAND)
 	_text(Vector2(right+19,header*.82),"백운시",clampi(int(header*.35),18,33),PAPER)
 	_text(Vector2(right,header*.8),"20 × 20 km",14,PAPER,side-20,HORIZONTAL_ALIGNMENT_RIGHT)
 	var row := (size.y-header-bottom)/float(sites.size())
@@ -201,7 +253,7 @@ func _gui_input(event: InputEvent) -> void:
 		picked.emit(-1)
 	elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN] and _window.has_point(at):
 		var fixed := metric(at)
-		_zoom = clampf(_zoom*(1.3 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1/1.3),1,5)
+		_zoom = clampf(_zoom*(1.3 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1/1.3),1,68)
 		_center += fixed-metric(at)
 		_constrain()
 	elif event.button_index==MOUSE_BUTTON_LEFT:

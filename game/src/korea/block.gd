@@ -3,6 +3,7 @@ extends StaticBody3D
 const Relief := preload("res://src/baegun/relief.gd")
 const Stair := preload("res://src/baegun/stair.gd")
 var relief: Relief
+var soil: ShaderMaterial
 var nw := Vector2.ZERO
 var source: Dictionary
 var _signs := {}
@@ -102,6 +103,7 @@ func _finish(surface: SurfaceTool, material: Material, shadows: bool) -> void:
 	var model := MeshInstance3D.new()
 	model.mesh = surface.commit()
 	model.material_override = material
+	model.set_layer_mask_value(19,true)
 	if not shadows:
 		model.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(model)
@@ -186,6 +188,8 @@ func _extrude(s: SurfaceTool, b: Dictionary) -> void:
 		if not b.entry.is_empty():
 			entries.append(b)
 			b.top = highest + Stair.facade_height(b.size_m)
+			if b.size_m<5.8 and not b.has("post"):
+				b.top+=.12*(seed_value%6)
 			h = b.top - bottom
 		var sign := relief.signboard(self,nw,b)
 		if sign:

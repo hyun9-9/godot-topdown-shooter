@@ -10,6 +10,8 @@ const Health := preload("res://src/combat/health.gd")
 
 ## 발을 디뎠다. radius는 소리가 들리는 수평 거리 (m)
 signal footstep(origin: Vector3, radius: float)
+## 입력 예약을 실제 도약으로 바꾼 순간에만 보낸다.
+signal jumped
 ## 행동 소음에는 실제 동작의 소리를 쓴다. 순찰대만 발걸음과 같은 반경으로 듣는다.
 signal disturbance(origin:Vector3,radius:float)
 
@@ -116,6 +118,20 @@ var wants_sprint := false
 var wants_aim := false
 var wants_crouch := false
 
+## 백운시에서 한 번 누른 입력만 보관한다. 착지 전에 예약해도 새 도약이
+## 바닥 판정을 갱신하기 전까지 jumping이 연속 발동을 막는다.
+const COYOTE := 0.100
+const JUMP_BUFFER := 0.120
+const JUMP_EPSILON := 0.000001  # 정확히 경계인 틱을 부동소수점 오차로 놓치지 않는다.
+const JUMP_SPEED := 3.15
+const JUMP_COST := 0.05
+var jumping := false
+var landing_number := 0
+var landed_fast := false
+var _jump_left := 0.0
+var _off_floor := INF
+var _push_speed := Vector3.ZERO
+
 # 몸 상태: 생존 수치를 맡은 쪽이 0~1로 채운다. 절반을 넘으면서부터 영향을 준다
 ## 피로. 심할수록 스태미나가 더디게 찬다
 var fatigue := 0.0
@@ -170,6 +186,7 @@ func _ready() -> void:
 var armor := 0.0
 ## 현재 손에 보이는 장비. 소지품과 장탄은 Inventory에서 관리한다.
 var held_weapon := "fist"
+var climb:RefCounted
 var driving := false
 var sleep_left:=0.0
 var faint:=0.0
@@ -273,7 +290,10 @@ func rest_injury(seconds: float) -> void:
 ## 외형에만 반영하고 이동과 방향 전환은 그대로 허용한다.
 ## 빗나가도 휘두른 힘은 돌아오지 않는다. 통증이 심할 때는 더 빨리 지친다.
 func spend_punch(factor := 1.0) -> bool:
-	var cost := (0.115 + 0.045 * pain) * factor
+	return _spend((0.115 + 0.045 * pain) * factor)
+
+
+func _spend(cost: float) -> bool:
 	if exhausted or stamina < cost:
 		return false
 	stamina = maxf(0.0, stamina - cost)
@@ -312,6 +332,7 @@ func _on_died(direction: Vector3) -> void:
 
 ## 쓰러지거나 되살아날 때 질주와 겨누기 자세를 푼다
 func _clear_motion() -> void:
+	reset_impulses()
 	sprinting = false
 	_model.sprinting = false
 	_model.guarding = false
@@ -367,6 +388,16 @@ func _room_to_fall(direction: Vector3) -> Vector3:
 func _physics_process(delta: float) -> void:
 	panic=move_toward(panic,0,delta*.12)
 	faint=maxf(0,faint-delta)
+	if driving or carried_by:
+		reset_impulses()
+	elif not _push_speed.is_zero_approx():
+		# 보행 속도, 발소리와 별도로 같은 캡슐을 쓸어 벽 앞에서 멈춘다.
+		# 오르막 바닥을 벽으로 잘못 판정하지 않게 지면의 접평면을 따른다.
+		var motion := _push_speed.slide(get_floor_normal()) if is_on_floor() else _push_speed
+		if move_and_collide(motion * delta):
+			_push_speed = Vector3.ZERO
+		else:
+			_push_speed = _push_speed.move_toward(Vector3.ZERO, 19.0 * delta)
 	# 수면 자세가 이동 입력을 지우기 전에 기상 의도를 반영한다.
 	if sleep_left > 0 and move_direction.length() > 0.1:
 		sleep_left = 0.0
@@ -386,6 +417,16 @@ func _physics_process(delta: float) -> void:
 		state = State.IDLE if health.is_alive() else State.DOWN
 		sprinting = false
 		return
+	if is_instance_valid(climb):
+		if health.is_alive() and climb.step(self,delta):
+			_model.climbing=true
+			_model.guarding=false
+			_model.sprinting=false
+			_turn(delta)
+			_model.animate(Vector3.ZERO,false,0.,delta)
+			return
+		climb=null
+		_model.climbing=false
 	if state == State.DOWN:
 		_slide_to_rest(delta)
 		return
@@ -427,6 +468,54 @@ func _set_height(value: float) -> void:
 	_shape.position.y = value * 0.5
 
 
+func recoil(direction: Vector3, amount: float) -> void:
+	if driving or carried_by or not health.is_alive():
+		return
+	var way := (direction * Vector3(1, 0, 1)).normalized()
+	_push_speed = (_push_speed + way * clampf(amount * 0.05, 0.7, 2.7)).limit_length(3.0)
+
+
+func reset_impulses() -> void:
+	climb=null
+	_model.climbing=false
+	_jump_left = 0.0
+	_off_floor = INF
+	jumping = false
+	_push_speed = Vector3.ZERO
+	_model.airborne = false
+	_model.landing = 0.0
+	_model.air_blend = 0.0
+
+
+func _can_jump() -> bool:
+	return not climb and stamina >= JUMP_COST and health.is_alive() and not (driving or passenger or incapacity() or fracture
+			or wants_crouch or crouched or exhausted or health.safe)
+
+
+func request_jump(stance_changed := false) -> void:
+	# 원격 인물은 방금 받은 일어서기와 도약을 같이 처리한다. 천장과 체력 등은
+	# _update_stance가 끝난 뒤 _move에서 방장이 다시 판정한다.
+	if _can_jump() or (stance_changed and crouched and not wants_crouch):
+		_jump_left = JUMP_BUFFER + JUMP_EPSILON
+
+
+func cancel_jump_input() -> void:
+	_jump_left = 0.0
+
+
+func _try_jump() -> bool:
+	if _jump_left <= 0.0 or jumping or not (is_on_floor() or _off_floor <= COYOTE + JUMP_EPSILON):
+		return false
+	if test_move(global_transform, Vector3.UP * 0.08) or not _spend(JUMP_COST):
+		return false
+	_jump_left = 0.0
+	_off_floor = INF
+	jumping = true
+	velocity.y = JUMP_SPEED
+	jumped.emit()
+	return true
+
+
 func _move(delta: float) -> void:
 	var speed := walk_speed
 	if crouched:
@@ -447,16 +536,51 @@ func _move(delta: float) -> void:
 	var braking := target.is_zero_approx() or planar.dot(target) < 0.0
 	planar = planar.move_toward(target, (deceleration if braking else acceleration) * delta)
 	velocity = Vector3(planar.x, velocity.y, planar.z)
-	if not is_on_floor():
+	if not _can_jump():
+		cancel_jump_input()
+	var launched := _try_jump()
+	if not launched and not is_on_floor():
 		velocity += get_gravity() * delta
 	var from := global_position
 	var grounded := is_on_floor()
+	if grounded and jumping:
+		# 오르막을 전력질주하면 같은 틱에 지면이 발보다 빨리 높아질 수 있다.
+		# 이륙할 때만 경사 위쪽 성분을 줄여 발을 뗀다. 옆걸음과 도약 높이는 유지한다.
+		var normal := get_floor_normal()
+		var uphill := Vector3(-normal.x, 0.0, -normal.z)
+		var excess := velocity.dot(uphill) - JUMP_SPEED * normal.y / 3.0
+		if excess > 0.0 and not uphill.is_zero_approx():
+			velocity -= uphill * (excess / uphill.length_squared())
 	move_and_slide()
+	_jump_left = maxf(0.0, _jump_left - delta)
+	if is_on_floor():
+		# 급경사를 뛰어오르면 상승하는 중에도 비탈에 닿을 수 있다. 이 속도가 남으면
+		# 멈추는 순간 입력 없이 다시 튀어 오른다. 착지 예약은 속도를 지운 뒤 실행한다.
+		velocity.y = 0.0
+		_off_floor = INF
+		if jumping:
+			jumping = false
+			if not launched:
+				_model.landing = 1.0
+				landing_number = (landing_number + 1) & 255
+				landed_fast = Vector2(velocity.x, velocity.z).length() > run_speed + 0.1
+				footstep.emit(global_position, landing_radius())
+		# 착지와 같은 틱에 소비해 다음 틱까지 기다리다 만료되지 않게 한다.
+		_try_jump()
+	elif grounded and not jumping:
+		_off_floor = 0.0
+	else:
+		_off_floor += delta
+	_model.airborne = jumping
 	# 순간이동은 빼고 이번 이동으로 실제 나아간 거리만 센다
 	var moved := global_position - from
 	var distance := Vector2(moved.x, moved.z).length()
 	_count_steps(distance, grounded and is_on_floor(), delta)
 	_update_stamina(distance, delta)
+
+
+func landing_radius() -> float:
+	return SPRINT_RADIUS if landed_fast else RUN_RADIUS
 
 
 ## 지면에서 실제로 이동한 만큼 센다. 짧게 끊어 걸어도 이미 내디딘 거리는 남긴다.

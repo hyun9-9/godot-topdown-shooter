@@ -24,7 +24,7 @@ static func write(path:String,state:Dictionary,relief,sites:Array) -> bool:
 	return DirAccess.rename_absolute(temp,target)==OK
 
 
-static func read(path:String,relief,sites:Array) -> Dictionary:
+static func record(path:String) -> Dictionary:
 	var file:=FileAccess.open(path,FileAccess.READ)
 	if not file or file.get_length()<8:return {}
 	# store_var가 쓴 단일 레코드인지 확인한 다음에만 디코딩한다.
@@ -33,8 +33,15 @@ static func read(path:String,relief,sites:Array) -> Dictionary:
 	var data:Variant=file.get_var(false)
 	file.close()
 	if not data is Dictionary or not data.get("format") is int or not data.format in [1,2,3]:return {}
+	return data
+
+
+static func read(path:String,relief,sites:Array) -> Dictionary:
+	var data:=record(path)
+	if data.is_empty():return {}
 	for key_name in ["doors","shelves","drops","guards","kit","life"]:
 		if not data.get(key_name) is Dictionary:return {}
+	if data.has("survivor") and not preload("res://src/baegun/survivor.gd").valid(data.survivor):return {}
 	var next := Stock.new()
 	if not data.get("at") is Vector3 or not data.at.is_finite() or not relief.contains(Vector2(data.at.x,data.at.z)):return {}
 	if not data.get("people") is Array or data.people.is_empty() or not next.gear.restore(data.kit):return {}

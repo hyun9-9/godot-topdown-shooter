@@ -11,8 +11,13 @@ var route := Route.new()
 var relief := Relief.new()
 var survival := preload("res://src/baegun/survival.gd").new()
 var drive := preload("res://src/baegun/drive.gd").new()
+var credit:=Plain.new("© OpenStreetMap contributors   ·   openstreetmap.org/copyright   ·   Mapzen",10)
 var _label := Plain.new("",14)
 var guide:=false
+var campaign_mode := false
+var origin_choice := 0
+var start_site := 0
+signal pause_requested
 var _help := Plain.new("",12)
 var _distance := Plain.new("",14,Color("ffe298"))
 var _direction := Polygon2D.new()
@@ -29,6 +34,8 @@ func _ready() -> void:
 	walk.add_child(drive)
 	drive.switched.connect(_switch)
 	city.sites = relief.plan.sites
+	city.atlas=walk.atlas
+	city.relief=relief
 	city.picked.connect(select)
 	city.custom.connect(_point)
 	city.depart.connect(depart)
@@ -50,22 +57,21 @@ func _ready() -> void:
 	_direction.polygon = PackedVector2Array([Vector2(0,-9),Vector2(7,7),Vector2(0,3),Vector2(-7,7)])
 	_direction.color = Color("ffc768")
 	add_child(_direction)
-	var credit := Plain.new("© OpenStreetMap contributors   ·   openstreetmap.org/copyright   ·   Mapzen",10)
 	add_child(credit)
 	credit.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	credit.position += Vector2(15,-7)
 	if not route.load_graph(FileAccess.get_file_as_bytes(Relief.DIR+"walk.bwg")):
 		push_error("백운시 보행로 파일 오류")
-	var start := 0
+	var start := start_site
 	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--site="):
+		if not campaign_mode and arg.begins_with("--site="):
 			start = clampi(arg.trim_prefix("--site=").to_int()-1,0,city.sites.size()-1)
 	_spawn(access(start))
 	walk._goal_distance = 24
 	walk.camera.set_view(-174.5 if start==0 else 0.,-47,24)
 	add_child(survival)
 	survival.setup(self)
-	if get_parent().has_meta("baegun_session") and not "--fresh" in OS.get_cmdline_user_args():
+	if not campaign_mode and get_parent().has_meta("baegun_session") and not "--fresh" in OS.get_cmdline_user_args():
 		survival.load_game("user://baegun-session.dat",true)
 	_walk()
 
@@ -115,16 +121,18 @@ func _guide_text() -> void:
 	if walk.hero.driving:
 		lines.append("W S   가속·후진     A D   조향     Shift   제동     V   내리기")
 	else:
-		lines.append("WASD   이동     Shift   달리기     Alt   전력질주     Ctrl   웅크리기")
+		lines.append("WASD   이동     Shift   달리기     Alt   전력질주     Ctrl   웅크리기     Space   점프")
 		lines.append("우클릭   조준     좌클릭   공격     X   밟기     R   장전     H   투척")
-		lines.append("E   문·줍기     F   조사     I   가방     B   붕대     N   휴식     V   탑승")
+		lines.append("E   문·줍기·사다리     F   조사     I   가방     B   붕대     N   휴식     V   탑승")
 	lines.append("F5   가족·세력     F6   현장     F11   LAN     T   손전등")
-	lines.append("M   전도     Tab   동네     Q C   회전     휠   확대·축소")
-	lines.append("K   저장     L   불러오기     O   복귀     F1   닫기")
+	lines.append("M   전도     Tab   동네     Q C   회전     휠 드래그   시점     휠   줌     Z   높이")
+	lines.append("K   저장     L   불러오기     Esc   메뉴     F1   닫기" if campaign_mode else "K   저장     L   불러오기     O   복귀     F1   닫기")
 	_help.text="\n".join(lines)
 
 
 func overview() -> void:
+	walk.hero.cancel_jump_input()
+	survival.field.response.clear_view()
 	chart.hide()
 	walk.get_node("LocalPlayer").ui_blocked = true
 	_label.hide()
@@ -139,6 +147,8 @@ func overview() -> void:
 
 
 func detail() -> void:
+	walk.hero.cancel_jump_input()
+	survival.field.response.clear_view()
 	city.hide()
 	walk.get_node("LocalPlayer").ui_blocked = true
 	_label.show()
@@ -241,6 +251,7 @@ func _format(m: float) -> String:
 
 
 func _process(_delta: float) -> void:
+	credit.visible=not city.visible and not chart.visible
 	if not city.visible and not chart.visible and walk.active:
 		_update_hud()
 
@@ -255,6 +266,10 @@ func _update_hud() -> void:
 			near=d
 			_nearest=i
 	var loc: String = city.sites[_nearest][0] if _nearest>=0 else "해발 %d m"%roundi(walk.hero.position.y)
+	if is_instance_valid(survival.current):
+		var room=survival.current
+		if room.active<0:loc=room.entry.title+"  /  지하 1층  "+room.hall.below.NAMES[room.hall.below.kind]
+		elif not room.is_roof():loc=room.entry.title+"  /  %d층"%(room.active+1)
 	_label.text = "백운시   /   "+loc
 	_help.visible=not survival.storage.life.dead and not survival.panel.active()
 	if not drive.notice.is_empty():
@@ -312,6 +327,12 @@ func _pointer(to:Vector2,caption:String) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not survival.is_inside_tree():return
+	if event is InputEventMouseMotion and event.button_mask&MOUSE_BUTTON_MASK_MIDDLE and not (city.visible or chart.visible or survival.panel.active()):
+		walk.camera.yaw=wrapf(walk.camera.yaw-event.relative.x*.32,-180.,180.)
+		walk.camera.pitch=clampf(walk.camera.pitch-event.relative.y*.19,-74.,-31.)
+		walk.camera.rotation_degrees=Vector3(walk.camera.pitch,walk.camera.yaw,0)
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
 		if not event.pressed:survival.field.trigger=false
 		elif survival.link.client() and not city.visible and not chart.visible and not survival.panel.active():
@@ -347,7 +368,7 @@ func _input(event: InputEvent) -> void:
 			if city.visible: depart()
 		KEY_V:
 			if not city.visible and not chart.visible: drive.requested=true
-		KEY_SPACE:
+		KEY_Z:
 			if not city.visible and not chart.visible: walk.toggle_height()
 		_: return
 	get_viewport().set_input_as_handled()
@@ -361,6 +382,9 @@ func _notification(what:int) -> void:
 func close() -> void:
 	if survival.link.busy():
 		survival.note("F11에서 먼저 방 나가기")
+		return
+	if campaign_mode:
+		pause_requested.emit()
 		return
 	if not survival.save_game("user://baegun-session.dat"):return
 	get_parent().set_meta("baegun_session",true)
