@@ -140,6 +140,21 @@ godot --headless --path lab --fixed-fps 60 --script res://tests/outfit_test.gd
 
 첫 명령은 본편과 실험실의 `assets/items/sheet.png`를 갱신하고 본편의 `icons.gd`를 실험실에 복사한다. `--check`는 Inkscape 없이 원화와 PNG 해시, 등록 ID, 양쪽 사본을 대조한다. 가져오기 설정은 두 프로젝트 모두 밉맵을 켜고 프로젝트별 UID를 유지한다.
 
+## 바닥 물품
+
+본편의 물품 아이콘 목록과 손에 드는 무기 모양을 기준으로 [생성기](ground/build.gd)가 양쪽 `assets/items/ground.res`를 갱신한다. 첫 줄은 다시 제작할 때만 사용한다. 양쪽의 아이콘부터 동기화하고 저장소 루트에서 실행한다.
+
+```sh
+godot --headless --path game --script "$PWD/tools/resource_export/ground/build.gd"
+godot --headless --path game --script "$PWD/tools/resource_export/ground/test.gd"
+godot --headless --path lab --script "$PWD/tools/resource_export/ground/test.gd"
+cmp game/assets/items/ground.res lab/assets/items/ground.res
+godot --headless --path game --fixed-fps 60 --script res://tests/ground_items_test.gd
+godot --path lab --rendering-method gl_compatibility --script "$PWD/tools/resource_export/ground/preview.gd" -- --save="$PWD/docs/art/baegun-ground-items.jpg"
+```
+
+마지막 줄은 화면과 한글 글꼴이 있는 환경에서 [모델 목록](../../docs/art/baegun-ground-items.jpg)을 다시 찍는다. 물품 추가 시에는 모델 수 검사와 [표시 규칙](../../docs/decisions/0038-ground-items.md)도 함께 검토한다.
+
 ## 소리
 
 주먹과 밟기 각 4종, 휘두름·파이프·칼 각 3종은 `lab/assets/audio/pack/melee/`, 폭발은 `lab/assets/audio/pack/combat/blast/`에 있다. 현재 동기화 대상은 WAV 271개, 오디오 관리자와 버스다. [명중과 헛치기 비교](../../docs/design/impact-motion.md)를 함께 확인한다.

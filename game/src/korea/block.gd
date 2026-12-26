@@ -115,11 +115,7 @@ func _street(s: SurfaceTool, way: Dictionary) -> void:
 	var half: float = way.size_m * 0.5
 	var edge := half + (0.52 if kind <= 6 else 0.14)
 	# 교차하는 같은 도로의 조각은 같은 높이를 쓴다. 교량과 터널은 표면 표시만 구분한다.
-	var y := 0.013 + (10 - kind) * 0.004
-	if flags & 16:
-		y += 0.05
-	elif flags & 32:
-		y = 0.006
+	var y := _road_lift(kind, flags)
 	s.set_uv2(Vector2(half, float(flags & 15)))
 	s.set_color(Color(kind / 10.0, float(bool(flags & 128)), float(bool(flags & 32)), 1))
 	var previous := pts[0].direction_to(pts[1])
@@ -242,6 +238,27 @@ func _segment(s: SurfaceTool, l: Vector3, r: Vector3, up: Vector3, start: Vector
 		s.set_uv(Vector2(Vector2(v.x-start.x,v.z-start.z).length(),v.y-start.y))
 		s.add_vertex(v)
 		_walls.append(v)
+
+
+static func _road_lift(kind: int, flags: int) -> float:
+	var y := 0.013 + (10 - kind) * 0.004
+	if flags & 16:
+		return y + 0.05
+	return 0.006 if flags & 32 else y
+
+
+## 지형 충돌면 위에 그리는 도로의 실제 높이. 교차로는 가장 높은 포장면을 따른다.
+func pavement_lift(at: Vector3, margin: float) -> float:
+	var p := Vector2(at.x - position.x, at.z - position.z)
+	var lift := 0.0
+	for way in source.roads:
+		var pts: PackedVector2Array = way.pts
+		var edge: float = way.size_m * 0.5 + (0.52 if way.type <= 6 else 0.14) + margin
+		for j in range(1, pts.size()):
+			if p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p, pts[j-1], pts[j])) <= edge * edge:
+				lift = maxf(lift, _road_lift(way.type, way.flags))
+				break
+	return lift
 
 
 func surface(at: Vector3) -> StringName:

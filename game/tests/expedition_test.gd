@@ -137,6 +137,9 @@ func trips():
 	press(KEY_I)
 	await wait_ticks(2)
 	check(field.parcels.size()==1 and not field.kit.bag.has("pipe"),"drop on ground")
+	if field.parcels.size() == 1:
+		var ground = field.parcels.values()[0]
+		check(ground.pieces.has("pipe") and ground.pieces.pipe.mesh.resource_name == "pipe","바닥의 쇠파이프")
 	home._save()
 	var loc: Vector3=player.position
 	player.position=Vector3.ZERO

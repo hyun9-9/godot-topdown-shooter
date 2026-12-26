@@ -71,6 +71,16 @@ func host() -> void:
 	var initial_parts:int=m.stock.life.parts
 	check(m.owner==2 and m.origin==1 and s.community.kin.current(2)==2,"참가자 출신과 가족")
 	await wait_step("founded")
+	# 위치와 키는 그대로 두고 일부 물품만 바뀌는 경우도 참가자에게 전달해야 한다.
+	var key: String = s.storage.put(s.link.absolute(m.actor),"drop",{"bag":{"pipe":1,"medkit":1},"supplies":{}})
+	s._refresh_drops()
+	await wait_step("saw_items")
+	s.storage.transfer(key,"drop","pipe")
+	s._refresh_drops()
+	await wait_step("saw_remaining")
+	s.storage.transfer(key,"drop","medkit")
+	s._refresh_drops()
+	await wait_step("saw_empty")
 	check(s.link.vehicles.values()[0].model==1,"방장의 첫 차종 선택 판정")
 	check(m.stock.life.parts==initial_parts+2 and not m.stock.gear.bag.has("field_wire"),"야전 통신선 한 번만 분해")
 	check(s.community.campaign.players[1].org>=0 and m.stock.life.food==3,"방장의 창설 판정")
@@ -134,6 +144,15 @@ func guest() -> void:
 	room.action("use_field_wire")
 	await until(func():return not s.storage.gear.bag.has("field_wire") and s.storage.life.parts==parts+2,"정비 부품 동기화")
 	signal_step("founded")
+	await until(func():return s.markers.size()==1,"바닥 물건 수신")
+	var floor_items = s.markers.values()[0]
+	check(floor_items.pieces.has("pipe") and floor_items.pieces.has("medkit"),"두 물건의 실물")
+	signal_step("saw_items")
+	await until(func():return floor_items.pieces.size()==1,"같은 자리의 일부 회수")
+	check(floor_items.pieces.has("medkit"),"구급상자만 남음")
+	signal_step("saw_remaining")
+	await until(func():return s.markers.is_empty(),"마지막 회수")
+	signal_step("saw_empty")
 	await wait_step("away")
 	Input.action_press("move_forward")
 	# 원점을 옮긴 직후 예측 위치와 방장의 판정이 한두 틱 어긋날 수 있다.

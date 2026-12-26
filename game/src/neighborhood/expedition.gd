@@ -1,5 +1,6 @@
 extends Node
 ## 각 장소의 가방, 조사와 전투 입력. 손님의 입력도 방장의 같은 판정을 거친다.
+const GroundItems := preload("res://src/neighborhood/ground_items.gd")
 const Region := preload("res://src/world/region.gd")
 const Medicine := preload("res://src/neighborhood/medicine.gd")
 const Intercity := preload("res://src/world/intercity.gd")
@@ -490,28 +491,29 @@ func show_relatives(delta:float)->void:
 
 func refresh_parcels() -> void:
 	var world=main.building.district
-	var bundles:Dictionary=world.bundles.duplicate()
-	bundles.merge(world.Remains.nearby(world.remains,hero.position))
+	var bundles: Dictionary = world.bundles.duplicate()
+	var nearby: Dictionary = world.Remains.nearby(world.remains, hero.position)
+	var here: Vector3 = hero.global_position
+	for point: Vector3 in nearby:
+		# 같은 곳에 일반 물건과 유품이 있을 수 있다. 저장된 사전은 건드리지 않는다.
+		var pile: Dictionary = nearby[point].bag.duplicate()
+		pile.merge(nearby[point].goods)
+		pile.merge(bundles.get(point, {}))
+		bundles[point] = pile
 	for point: Vector3 in parcels.keys():
 		if not bundles.has(point):
+			parcels[point].hide()
 			parcels[point].queue_free()
 			parcels.erase(point)
 	for point: Vector3 in bundles:
 		if not parcels.has(point):
-			var parcel := Node3D.new()
+			var parcel := GroundItems.new()
 			main.map.add_child(parcel)
 			parcel.global_position = point
-			var shop = main.first_stores
-			shop._box(parcel,Vector3(0,0.09,0),Vector3(0.42,0.18,0.31),"63644d")
-			for side in [-1,1]:
-				shop._box(parcel,Vector3(0.115*side,0.095,0),Vector3(0.04,0.195,0.32),"292f29")
-			shop._box(parcel,Vector3(0,0.19,0),Vector3(0.11,0.012,0.065),"d4ba80",true)
-			if world.remains.has(point):
-				shop._box(parcel,Vector3(0,.24,.05),Vector3(.48,.28,.29),"5a4231")
-				shop._box(parcel,Vector3(0,.4,.04),Vector3(.19,.065,.1),"b19261")
 			parcels[point] = parcel
-		var here: Vector3 = hero.global_position
-		parcels[point].visible = absf(here.y-point.y)<1.5 and here.distance_squared_to(point)<144 and Sight.is_clear(hero.get_world_3d().direct_space_state,here+Vector3.UP*1.35,point+Vector3.UP*0.22)
+		var marker: GroundItems = parcels[point]
+		marker.show_items(bundles[point], parcels)
+		marker.visible = absf(here.y-point.y)<1.5 and here.distance_squared_to(point)<144 and Sight.is_clear(hero.get_world_3d().direct_space_state,here+Vector3.UP*1.35,point+Vector3.UP*0.22)
 
 
 func remaining(key_id: String) -> bool:

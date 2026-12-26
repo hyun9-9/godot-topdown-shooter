@@ -313,7 +313,13 @@ func _profile(d:Dictionary) -> void:
 	s.family.receive_poses(d.poses)
 	var stock=s.storage
 	var changed:bool=stock.gear.snapshot()!=d.kit
-	var bags:bool=stock.drops!=d.drops
+	var bags: bool = stock.drops != d.drops
+	# 일부만 회수하면 위치와 종류가 그대로여도 표시할 내용물이 바뀐다.
+	if not bags:
+		for key in d.drops:
+			if stock.shelves.get(key) != d.shelf.get(key):
+				bags = true
+				break
 	var seen:bool=s.panel.active() and s.panel._view=="shelf"
 	var shelf:String=s._open.get("id","")
 	var updated:bool=seen and stock.shelves.get(shelf)!=d.shelf.get(shelf)

@@ -3,7 +3,7 @@ extends Node
 const Stock := preload("res://src/baegun/stock.gd")
 const Interior := preload("res://src/baegun/room.gd")
 const Plain := preload("res://src/ui/plain_label.gd")
-const Bundle := preload("res://src/baegun/fixtures.gd")
+const GroundItems := preload("res://src/neighborhood/ground_items.gd")
 const Slot := preload("res://src/baegun/save_slot.gd")
 const SAVE := "user://baegun-v1.dat"
 var field := preload("res://src/baegun/garrison.gd").new()
@@ -229,21 +229,64 @@ func scan() -> void:
 
 
 func _refresh_drops() -> void:
-	for id in markers:
-		if is_instance_valid(markers[id]):markers[id].queue_free()
-	markers.clear()
+	# 같은 자리에서 연달아 버린 물건은 보관함을 합치지 않고 표시만 모은다.
+	var piles := {}
+	var here := absolute()
 	for key in storage.drops:
-		var p: Vector3=storage.drops[key].point
-		var inv: Dictionary=storage.shelves[key]
-		if inv.bag.is_empty() and inv.supplies.is_empty():continue
-		if absolute().distance_to(p)>55:continue
-		var bag := Bundle.new()
-		walk.add_child(bag)
-		bag.position=p-Vector3(walk.origin.x,0,walk.origin.y)
-		bag.detail(0,.16,0,.63,.32,.4,"614839")
-		for sign_value in [-1,1]:bag.detail(.19*sign_value,.19,0,.067,.34,.42,"c59443")
-		bag.finish()
-		markers[key]=bag
+		var p: Vector3 = storage.drops[key].point
+		if here.distance_squared_to(p) > 55.0 * 55.0:
+			continue
+		var inv: Dictionary = storage.shelves[key]
+		if inv.bag.is_empty() and inv.supplies.is_empty():
+			continue
+		var pile: Dictionary = piles.get_or_add(p, {})
+		pile.merge(inv.bag)
+		pile.merge(inv.supplies)
+	for point in markers.keys():
+		if not is_instance_valid(markers[point]):
+			markers.erase(point)
+		elif not piles.has(point):
+			markers[point].hide()
+			markers[point].queue_free()
+			markers.erase(point)
+	for point: Vector3 in piles:
+		var marker: GroundItems = markers.get(point)
+		if marker == null:
+			marker = GroundItems.new()
+			walk.add_child(marker)
+			markers[point] = marker
+		marker.position = point - Vector3(walk.origin.x, 0, walk.origin.y)
+		marker.show_items(piles[point], markers)
+		_settle_items(marker, point)
+		marker.reset_physics_interpolation()
+	_update_drop_visibility()
+
+
+func _settle_items(marker: GroundItems, at: Vector3) -> void:
+	var terrain = walk.relief
+	var center := Vector2(at.x, at.z)
+	# 계단과 위층의 물건은 저장된 높이에 둔다.
+	if absf(terrain.altitude(center) - at.y) > 0.12:
+		return
+	for part: MeshInstance3D in marker.pieces.values():
+		var pt: Vector2 = center + Vector2(part.position.x, part.position.z)
+		var dist := 0.25
+		var dx := Vector2(dist, 0)
+		var dz := Vector2(0, dist)
+		var normal := Vector3(terrain.altitude(pt-dx) - terrain.altitude(pt+dx), 2.0*dist,
+				terrain.altitude(pt-dz) - terrain.altitude(pt+dz)).normalized()
+		var lift := 0.0
+		var local := marker.position + part.position
+		for patch in walk.blocks.values():
+			if absf(local.x - patch.position.x - 128) < 160 and absf(local.z - patch.position.z - 128) < 160:
+				lift = maxf(lift, patch.pavement_lift(local, part.mesh.get_aabb().get_longest_axis_size() * 0.5))
+		part.position.y = terrain.altitude(pt) - at.y + lift + 0.008
+		part.basis = Basis(Quaternion(Vector3.UP, normal)) * Basis(Vector3.UP, part.get_meta("yaw"))
+
+
+func _update_drop_visibility() -> void:
+	for marker: GroundItems in markers.values():
+		marker.visible = absf(marker.position.y - hero.position.y) < 1.5
 
 
 func _door_and_room() -> void:
@@ -432,6 +475,7 @@ func _physics_process(delta: float) -> void:
 		var elapsed:float=delta*citylife.partners.time_scale()
 		if not hero.driving and not storage.life.dead:
 			_door_and_room()
+			_update_drop_visibility()
 			_nearby()
 		if link.client():
 			# 세력과 가족 수치는 방장이 갱신하고, 산책 애니메이션만 다음 동기화까지 이어 간다.
