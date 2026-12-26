@@ -20,7 +20,7 @@ signal landed(kind: String, point: Vector3)
 func stomp(house, lot) -> bool:
 	if queued or punch.busy() or lot.shove.busy() or house.sweep.shove.busy():
 		return false
-	var people := _nearby(house, lot)
+	var people := melee_targets(house, lot, house.resident)
 	if punch._nearest(house.resident, people, true) == null:
 		return false
 	if punch.request(house.resident, people, "stomp"):
@@ -43,8 +43,19 @@ func _nearby(house, lot) -> Array[Node3D]:
 	if house.sweep.patrol != null:
 		actors.append_array(house.sweep.patrol.guards)
 	actors.append_array(house._residents.values())
+	actors.append_array(house.main.field.contacts.values())
 	if is_instance_valid(house._visitor):
 		actors.append(house._visitor)
+	return actors
+
+
+func melee_targets(house, lot, who: Character) -> Array[Node3D]:
+	var actors := _nearby(house, lot)
+	var room = house.main.room
+	if room.hosting() and room.pvp:
+		for peer in room.avatars.values():
+			if peer != who:
+				actors.append(peer)
 	return actors
 
 
@@ -55,7 +66,7 @@ func tick(delta: float, house, lot, blocked: bool, player: Character = null) -> 
 		cancel()
 	var actors: Array[Node3D] = []
 	if queued or punch.busy():
-		actors = _nearby(house, lot)
+		actors = melee_targets(house, lot, who)
 	if queued:
 		queued = false
 		if punch.request(who, actors, style):
@@ -70,13 +81,26 @@ func tick(delta: float, house, lot, blocked: bool, player: Character = null) -> 
 
 
 func resolve(who: Character, victim: Node3D, house, actors: Array[Node3D], kind: String, power := 0.0) -> void:
+	if victim is Character:
+		if not house.main.room.hosting() or not house.main.room.pvp or victim == who:
+			return
+		var point: Vector3 = victim.global_position + Vector3.UP * victim.height * 0.6
+		var impact: float = {"pipe": 36.0, "knife": 44.0}.get(kind, 12.0)
+		victim.take_hit(impact, (victim.global_position - who.global_position).normalized(), point)
+		who.disturbance.emit(who.global_position, Character.RUN_RADIUS)
+		feedback(who,house,kind,point,false)
+		contact.emit(kind,point,false)
+		landed.emit(kind,point)
+		return
+	if victim is Relative and victim.person_id > 0 and not house.main.room.family_damage:
+		return
 	if victim.trauma.dead():
 		return
 	var point := victim.global_position
 	var low: bool = victim.trauma.down()
 	var civilian_saw := false
 	for other in actors:
-		if other == victim or other.trauma.down() or not _witness(other, who, point, low):
+		if other is Character or other == victim or other.trauma.down() or not _witness(other, who, point, low):
 			continue
 		other.assaulted(who, false)
 		civilian_saw = civilian_saw or other is Relative
@@ -94,7 +118,15 @@ func resolve(who: Character, victim: Node3D, house, actors: Array[Node3D], kind:
 		contact.emit(kind,point,victim is Guard)
 	landed.emit(kind, point)
 	if victim is Relative:
-		house.district.assault_resident(victim.person_id, victim.trauma.dead(), civilian_saw)
+		var field=house.main.field
+		if field.contacts.get(victim.person_id)==victim:
+			var families=house.district.kinship
+			var guest:Dictionary=field.shared.guests.get(house.main.room.avatars.find_key(who),{})
+			var own:bool=not guest.is_empty() and families.current(guest.owner)==victim.person_id
+			families.record_hit(victim.person_id,victim.trauma,own)
+			if victim.trauma.dead():house.district.journal.due=true
+		else:
+			house.district.assault_resident(victim.person_id, victim.trauma.dead(), civilian_saw)
 	elif victim.trauma.dead():
 		house.district.note("순찰병 사망" if victim is Guard else "회수반원 사망")
 

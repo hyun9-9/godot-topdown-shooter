@@ -2,7 +2,9 @@ extends RefCounted
 ## 구역을 두고 겨루는 세력전. 호스트만 진행하고, 손님은 번호로 구분한다. 난수를 쓰지 않는다.
 ## 세력 칸 0..2는 기존 이웃 세력, 3..8은 플레이어가 세운 조직이다. members가 0이면 사라진 칸이다.
 
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2
+const OLD_ZONES := 7
+const Region := preload("res://src/world/region.gd")
 ## 동시 4명과 별도로 방을 떠난 인물의 소속을 보존한다.
 const PLAYERS := 100
 const SLOTS := 9
@@ -25,6 +27,7 @@ const ACTIONS := {
 	"found": "창설·출마", "join": "합류", "recruit": "주민 동원",
 	"claim": "장악·보강", "relief": "민심 구호", "pressure": "압박",
 	"attack": "공격", "truce": "휴전", "absorb": "통합",
+	"protect":"복속", "free":"독립", "supply":"보급 파견",
 }
 const ITEMS := {"food": "통조림", "water": "식수", "bandage": "붕대", "parts": "부품"}
 const COSTS := {
@@ -45,6 +48,16 @@ const ZONES := [
 	{"name": "동부 시가지", "perk": "식량 +1"},
 	{"name": "저수지", "perk": "불만 진정"},
 	{"name": "동부 산지", "perk": "구역 방어 +1 · 외부 방어 +1"},
+	{"name": Region.NAMES[0], "perk": "시장 수입 +1"},
+	{"name": Region.NAMES[1], "perk": "철물 보강 · 구역 방어 +1"},
+	{"name": Region.NAMES[2], "perk": "응급 치료 · 승리 시 손실 감소"},
+	{"name": Region.NAMES[3], "perk": "식당가 수입 +1"},
+	{"name": Region.NAMES[4], "perk": "치안 · 외부 방어 +1"},
+	{"name": Region.NAMES[5], "perk": "주택단지 · 동원 +1"},
+	{"name": Region.NAMES[6], "perk": "약재 · 민심 안정"},
+	{"name": Region.NAMES[7], "perk": "피복 · 구역 방어 +1"},
+	{"name": Region.NAMES[8], "perk": "기동력 · 공격 +1"},
+	{"name": Region.NAMES[9], "perk": "물류 수입 +1"},
 ]
 const RIVALS := [
 	{"name": "방위대", "origin": 1, "zone": TOWER, "members": 6},
@@ -59,6 +72,13 @@ var players: Array[Dictionary] = []
 ## "작은 칸-큰 칸": 끝나는 습격 횟수. offers는 "제안한 칸-받은 칸" 순서다.
 var truces := {}
 var offers := {}
+## 세력 번호 → 상위 세력. 흡수와 달리 원래 관할권과 대표가 남는다.
+var patrons:={}
+var shipments:={}
+var veterans:=0
+var deserters:=0
+var resistance:=0
+var front:=-1
 
 
 func _init() -> void:
@@ -72,6 +92,30 @@ func register(id: int, origin: int) -> void:
 
 
 ## 성공하면 supplies에서 물자를 뺀다. 거절되면 아무것도 바뀌지 않는다.
+func choices(id:int,zone:int)->Dictionary:
+	var mine:int=players[id-1].org
+	var foe:int=zones[zone].owner
+	var menu:={}
+	if mine<0 or orgs[mine].leader==0:menu.found=ACTIONS.found
+	if foe>=0 and foe!=mine:menu.join=ACTIONS.join
+	if mine<0:return menu
+	menu.recruit=ACTIONS.recruit
+	menu.relief=ACTIONS.relief
+	if foe>=0 and foe!=mine and not _at_peace(mine,foe):menu.pressure=ACTIONS.pressure
+	if orgs[mine].leader!=id:return menu
+	if foe<0 or foe==mine:menu.claim=ACTIONS.claim
+	if (foe<0 or foe==mine) and _offer_to(mine)>=0:menu.truce="휴전 수락"
+	if allied(mine,foe):menu.supply=ACTIONS.supply
+	if patrons.has(mine) or patrons.get(foe,-1)==mine:menu.free=ACTIONS.free
+	if foe>=0 and foe!=mine:
+		if not _at_peace(mine,foe):
+			menu.attack=ACTIONS.attack
+			menu.truce=ACTIONS.truce
+		elif not allied(mine,foe) and not patrons.has(mine) and orgs[foe].leader==0:
+			menu.protect=ACTIONS.protect
+		menu.absorb=ACTIONS.absorb
+	return menu
+
 func command(id: int, action: String, zone: int, supplies: Dictionary) -> String:
 	if id < 1 or id > PLAYERS or zone < 0 or zone >= zones.size() or not ACTIONS.has(action):
 		return "지금은 결정할 수 없다."
@@ -99,8 +143,97 @@ func command(id: int, action: String, zone: int, supplies: Dictionary) -> String
 			return _attack(mine, zone, supplies)
 		"truce":
 			return _truce(mine, zone, supplies)
+		"protect":return _protect(mine,zone,supplies)
+		"free":return _free_org(mine,zone)
+		"supply":return _supply(mine,zone,supplies)
 	return _absorb(mine, zone, supplies)
 
+func allied(a:int,b:int)->bool:
+	if a<0 or b<0:return false
+	return a==b or patrons.get(a,-1)==b or patrons.get(b,-1)==a
+
+func _protect(mine:int,zone:int,goods:Dictionary)->String:
+	var foe:int=zones[zone].owner
+	if foe<0 or mine==foe or orgs[foe].leader!=0:return "다른 주민 조직의 구역에서 제안하자."
+	if patrons.has(mine) or patrons.has(foe) or foe in patrons.values():return "이미 복속 관계에 있다."
+	if not _at_peace(mine,foe) or orgs[mine].members<orgs[foe].members:return "휴전하고 상대만큼 대원을 모아야 한다."
+	var lack:=_pay(goods,{"food":1,"water":1})
+	if lack!="":return lack
+	patrons[foe]=mine
+	return _title(foe)+" 복속 · 경비와 대표 유지"
+
+func _free_org(mine:int,zone:int)->String:
+	var foe:int=zones[zone].owner
+	var slot:=mine if patrons.has(mine) else foe
+	if not patrons.has(slot) or (slot!=mine and patrons[slot]!=mine):return "해제할 복속 관계가 없다."
+	patrons.erase(slot)
+	return _title(slot)+" 독립"
+
+func _supply(mine:int,zone:int,goods:Dictionary)->String:
+	if not allied(mine,zones[zone].owner):return "아군 구역에서만 파견할 수 있다."
+	if shipments.has(zone):return "보급대가 이미 이동 중이다."
+	var lack:=_pay(goods,{"food":1,"parts":1})
+	if lack!="":return lack
+	shipments[zone]=mine
+	return "다음 습격 전 보급대 도착"
+
+func _warfront(events:PackedStringArray)->void:
+	for zone:int in shipments:
+		var sender:int=shipments[zone]
+		var holder:int=zones[zone].owner
+		if allied(sender,holder):
+			zones[zone].guard=mini(MAX_GUARD,zones[zone].guard+2)
+			_store(holder,2)
+			events.append(ZONES[zone].name+" 보급 도착")
+		else:events.append(ZONES[zone].name+" 보급로 단절")
+	shipments.clear()
+	for slot:int in patrons.keys():
+		var patron:int=patrons[slot]
+		if orgs[slot].stock>1 and orgs[patron].stock<MAX_STOCK:
+			_store(slot,-1)
+			_store(patron,1)
+		if orgs[slot].members>orgs[patron].members*2 or orgs[slot].stock==0:
+			patrons.erase(slot)
+			events.append(_title(slot)+" 독립")
+	front=-1
+	if waves%3!=0:return
+	front=weakest_city()
+	if front<0:return
+	var f:=zones[front]
+	var pressure:=2+int(resistance>0)
+	if f.guard+_shield()>=pressure:
+		f.guard=maxi(0,f.guard-1)
+		events.append(ZONES[front].name+" 외부군 격퇴")
+	else:
+		var lost:int=f.owner
+		f.merge({"guard":0,"unrest":3,"owner":-1},true)
+		if _lands(lost).is_empty():_collapse(lost)
+		events.append(ZONES[front].name+" 함락")
+	resistance=maxi(0,resistance-1)
+
+
+func weakest_city()->int:
+	var target:=-1
+	# 북쪽과 남쪽 경계부터 방비가 얇은 점령지를 노린다.
+	var weakness:=-1000
+	for i in range(7,zones.size()):
+		var land:=zones[i]
+		if land.owner<0:continue
+		var weight:int=land.unrest*2-land.guard+int(i in [7,11,12,16])
+		if weight>weakness:
+			weakness=weight
+			target=i
+	return target
+
+## 공개된 전선과 자기 조직의 보급만 보낸다. 사람 위치는 이 표에 포함하지 않는다.
+func intelligence(id:int)->Dictionary:
+	var mine:int=players[id-1].org
+	var routes:=[]
+	for zone:int in shipments:
+		var sender:int=shipments[zone]
+		if allied(mine,sender):
+			routes.append([orgs[sender].base,zone])
+	return {"routes":routes,"threat":weakest_city() if waves%3==2 else -1,"front":front}
 
 func flags() -> Array:
 	var markers := []
@@ -124,12 +257,20 @@ func report(id: int, zone: int) -> String:
 		var role := "대표" if org.leader == id else "공헌 %d/2" % players[id - 1].merit
 		lines.append("%s   %s · 대원 %d · 식량 %d · 구역 %d" % [_title(mine), role, org.members, org.stock, _lands(mine).size()])
 	if holder >= 0 and mine >= 0 and holder != mine:
-		if _at_peace(mine, holder):
+		if allied(mine,holder):
+			lines.append("공동 방위 · 상호 통행")
+		elif _at_peace(mine, holder):
 			lines.append("휴전   외부 습격 %d번 남음" % (truces[_pair(mine, holder)] - waves))
 		else:
 			lines.append("공격 %d   방어 %d   이겨야 구역을 얻는다" % [_force(mine), _hold(zone)])
 	elif mine >= 0 and _offer_to(mine) >= 0:
 		lines.append("%s 휴전 제안   휴전을 고르면 받아들인다" % _title(_offer_to(mine)))
+	if patrons.has(holder):lines.append(_title(patrons[holder])+" 산하 · 자치 경비")
+	if shipments.has(zone) and allied(mine,shipments[zone]):lines.append("보급대 이동 중")
+	if waves%3==2:
+		var risk:=weakest_city()
+		if risk>=0:lines.append("외부군 접근   "+ZONES[risk].name+" 방비 필요")
+	if veterans+deserters+resistance>0:lines.append("편입 %d  탈영 %d  저항 %d"%[veterans,deserters,resistance])
 	lines.append("외부 방어 %+d%s" % [_shield(), "" if news.is_empty() else "   " + news])
 	return "\n".join(lines)
 
@@ -138,6 +279,7 @@ func report(id: int, zone: int) -> String:
 func wave() -> int:
 	waves += 1
 	var events := PackedStringArray()
+	_warfront(events)
 	for table: Dictionary in [truces, offers]:
 		for key: String in table.keys():
 			if table[key] <= waves:
@@ -167,6 +309,7 @@ func death(id: int) -> void:
 func snapshot() -> Dictionary:
 	return {
 		"version": SAVE_VERSION, "waves": waves, "news": news, "orgs": orgs,
+		"patrons":patrons,"shipments":shipments,"veterans":veterans,"deserters":deserters,"resistance":resistance,"front":front,
 		"zones": zones, "players": players, "truces": truces, "offers": offers,
 	}.duplicate(true)
 
@@ -183,9 +326,17 @@ func restore(data: Dictionary) -> bool:
 	news = state.news
 	orgs.assign(state.orgs)
 	zones.assign(state.zones)
+	while zones.size() < ZONES.size():
+		zones.append({"owner": -1, "guard": 0, "unrest": 0})
 	players.assign(state.players)
 	truces = state.truces
 	offers = state.offers
+	patrons=state.get("patrons",{})
+	shipments=state.get("shipments",{})
+	veterans=state.get("veterans",0)
+	deserters=state.get("deserters",0)
+	resistance=state.get("resistance",0)
+	front=state.get("front",-1)
 	return true
 
 
@@ -194,6 +345,12 @@ func _reset() -> void:
 	news = ""
 	truces = {}
 	offers = {}
+	patrons.clear()
+	shipments.clear()
+	veterans=0
+	deserters=0
+	resistance=0
+	front=-1
 	orgs.clear()
 	zones.clear()
 	players.clear()
@@ -277,7 +434,7 @@ func _recruit(id: int, mine: int, supplies: Dictionary) -> String:
 	var lack := _pay(supplies, COSTS.recruit)
 	if lack != "":
 		return lack
-	org.members = mini(MAX_MEMBERS, org.members + 1 + int(org.origin == 0) + int(_owns(mine, HOME)))
+	org.members = mini(MAX_MEMBERS, org.members + 1 + int(org.origin == 0) + int(_owns(mine, HOME)) + int(_owns(mine, 12)))
 	_store(mine, 1)
 	players[id - 1].merit = mini(MAX_STOCK, players[id - 1].merit + 1)
 	return "주민이 모였다.   대원 %d명" % org.members
@@ -393,7 +550,13 @@ func _absorb(mine: int, zone: int, supplies: Dictionary) -> String:
 	if lack != "":
 		return lack
 	var label := _title(foe)
-	orgs[mine].members = mini(MAX_MEMBERS, orgs[mine].members + (theirs if agreed else floori(theirs / 2.0)))
+	var accepted:=mini(MAX_MEMBERS-orgs[mine].members,theirs if agreed else floori(theirs/2.0))
+	if orgs[foe].origin==1:
+		var rebel:=0 if agreed else ceili((theirs-accepted)/2.0)
+		veterans+=accepted
+		resistance+=rebel
+		deserters+=theirs-accepted-rebel
+	orgs[mine].members+=accepted
 	for player in players:
 		if player.org == foe:
 			player.org = mine
@@ -418,7 +581,7 @@ func _battle(slot: int, zone: int) -> bool:
 	var foe: int = zones[zone].owner
 	var won := _force(slot) > _hold(zone)
 	orgs[slot].acted = waves
-	orgs[slot].members = maxi(1, orgs[slot].members - (1 if won else 2))
+	orgs[slot].members = maxi(1, orgs[slot].members - (int(not _owns(slot,9)) if won else 2))
 	orgs[foe].members = maxi(0 if won else 1, orgs[foe].members - (2 if won else 1))
 	if won:
 		_take(slot, zone, 2)
@@ -433,6 +596,7 @@ func _upkeep(slot: int, events: PackedStringArray) -> void:
 	var org := orgs[slot]
 	var lands := _lands(slot)
 	var income := int(not lands.is_empty()) + 2 * int(FARM in lands) + int(MARKET in lands)
+	income += mini(2, int(7 in lands)+int(10 in lands)+int(16 in lands))
 	var left: int = org.stock + income - floori(org.members / 4.0)
 	org.stock = clampi(left, 0, MAX_STOCK)
 	if left >= 0 and not lands.is_empty():
@@ -491,7 +655,7 @@ func _settle(zone: int, events: PackedStringArray) -> void:
 	var lands := _lands(holder)
 	if lands.size() > 3 and zone == lands.back():
 		land.unrest += 1
-	elif land.unrest > 0 and (orgs[holder].origin == 0 or WATER in lands or orgs[holder].stock >= 3):
+	elif land.unrest > 0 and (orgs[holder].origin == 0 or WATER in lands or 13 in lands or orgs[holder].stock >= 3):
 		land.unrest -= 1
 	if land.unrest <= 1 and land.guard < 3:
 		land.guard += 1
@@ -539,6 +703,11 @@ func _leave(id: int) -> void:
 
 
 func _collapse(slot: int) -> void:
+	patrons.erase(slot)
+	for child:int in patrons.keys():
+		if patrons[child]==slot:patrons.erase(child)
+	for zone:int in shipments.keys():
+		if shipments[zone]==slot:shipments.erase(zone)
 	orgs[slot].merge({"members": 0, "leader": 0, "stock": 0}, true)
 	for zone in _lands(slot):
 		zones[zone].owner = -1
@@ -564,14 +733,14 @@ func _shield() -> int:
 		if not _lands(slot).is_empty():
 			present[orgs[slot].origin] = true
 	var score := -present.count(false)
-	for zone: int in [TOWER, RIDGE]:
+	for zone: int in [TOWER, RIDGE, 11]:
 		var land := zones[zone]
 		score += int(land.owner >= 0 and land.guard >= 2 and land.unrest <= 1)
 	return clampi(score, -1, 2)
 
 
 func _force(slot: int) -> int:
-	return orgs[slot].members + 2 * int(orgs[slot].origin == 1) + int(_owns(slot, FUEL))
+	return orgs[slot].members + 2 * int(orgs[slot].origin == 1) + int(_owns(slot, FUEL)) + int(_owns(slot,15))
 
 
 ## 넓게 퍼질수록 구역마다 지키는 사람이 준다.
@@ -580,7 +749,7 @@ func _hold(zone: int) -> int:
 	if slot < 0:
 		return 0
 	var spread := ceili(orgs[slot].members / float(_lands(slot).size()))
-	return spread + zones[zone].guard + int(orgs[slot].origin == 1) + int(_owns(slot, RIDGE))
+	return spread + zones[zone].guard + int(orgs[slot].origin == 1) + int(_owns(slot, RIDGE)) + int(_owns(slot,8)) + int(_owns(slot,14))
 
 
 func _lands(slot: int) -> Array[int]:
@@ -608,7 +777,7 @@ func _pair(first: int, second: int) -> String:
 
 
 func _at_peace(first: int, second: int) -> bool:
-	return truces.has(_pair(first, second))
+	return allied(first,second) or truces.has(_pair(first, second))
 
 
 func _offer_to(slot: int) -> int:
@@ -647,18 +816,30 @@ func _pay(supplies: Dictionary, cost: Dictionary) -> String:
 
 
 func _usable(data: Dictionary) -> bool:
-	if not _within(data, "version", SAVE_VERSION, SAVE_VERSION) or not _within(data, "waves", 0, LIMIT):
+	if not _within(data, "version", 1, SAVE_VERSION) or not _within(data, "waves", 0, LIMIT):
 		return false
 	if not data.get("news") is String:
 		return false
+	for key in ["veterans","resistance","deserters"]:
+		if data.has(key) and not _within(data,key,0,LIMIT):return false
+	if data.has("front") and not _within(data,"front",-1,ZONES.size()-1):return false
 	var now: int = data.waves
-	var org_high := {"origin": 2, "base": ZONES.size() - 1, "leader": PLAYERS, "members": MAX_MEMBERS, "stock": MAX_STOCK, "generation": LIMIT, "acted": now, "born": now}
+	var count := OLD_ZONES if data.version == 1 else ZONES.size()
+	var org_high := {"origin": 2, "base": count - 1, "leader": PLAYERS, "members": MAX_MEMBERS, "stock": MAX_STOCK, "generation": LIMIT, "acted": now, "born": now}
 	if not _rows(data.get("orgs"), SLOTS, org_high, {"acted": -1, "generation": 1}):
 		return false
-	if not _rows(data.get("zones"), ZONES.size(), {"owner": SLOTS - 1, "guard": MAX_GUARD, "unrest": MAX_UNREST}, {"owner": -1}):
+	if not _rows(data.get("zones"), count, {"owner": SLOTS - 1, "guard": MAX_GUARD, "unrest": MAX_UNREST}, {"owner": -1}):
 		return false
 	if not _rows(data.get("players"), PLAYERS, {"origin": 2, "org": SLOTS - 1, "merit": MAX_STOCK}, {"org": -1}):
 		return false
+	for key in ["patrons","shipments"]:
+		var table:Variant=data.get(key,{})
+		if not table is Dictionary:return false
+		for k in table:
+			var v:Variant=table[k]
+			if not k is int or k<0 or k>=(SLOTS if key=="patrons" else count):return false
+			if not v is int or v<0 or v>=SLOTS or data.orgs[v].members==0:return false
+			if key=="patrons" and (table.has(v) or data.orgs[k].members==0):return false
 	# 구역 주인과 소속은 살아 있는 조직이어야 하고, 대표는 그 조직 사람이어야 한다.
 	for land: Dictionary in data.zones:
 		if land.owner >= 0 and data.orgs[land.owner].members == 0:

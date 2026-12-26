@@ -4,12 +4,13 @@ extends CanvasLayer
 
 signal selected(id: String)
 
+const Household := preload("res://src/baegun/household.gd")
 const INK := Color("d9e0e8")
 const DIM := Color("8795a6")
 const AMBER := Color("e8a948")
 const ALERT := Color("d9705f")
-const CUT := Color("111923")
-const CLOSE_KEYS := [KEY_ESCAPE, KEY_I, KEY_F5, KEY_F11, KEY_M]
+const Icons := preload("res://assets/items/icons.gd")
+const CLOSE_KEYS := [KEY_ESCAPE, KEY_I, KEY_F5, KEY_F6, KEY_F11, KEY_M]
 const NEEDS := {"thirst": "갈증", "hunger": "허기", "fatigue": "피로", "bleeding": "출혈"}
 const SUPPLIES := {"food": "식량", "water": "물", "bandage": "붕대", "medicine": "약", "parts":"부품"}
 const COUNCIL := {
@@ -17,41 +18,11 @@ const COUNCIL := {
 	"merge": "통합", "rebuild": "재건", "cycle": "대상 전환", "next_origin": "다음 출신",
 }
 const FACTIONS := ["시민", "군인", "정치"]
-## 24칸 격자에 그린 장비 윤곽. 숫자는 x, y 순서이고 점이 둘뿐인 줄은 어두운 홈이다
-const SHAPES := {
-	"fist": [[5, 10, 7, 7, 17, 7, 19, 10, 19, 15, 16, 19, 8, 19, 5, 15], [9, 7, 9, 12], [12, 7, 12, 12], [15, 7, 15, 12]],
-	"pipe": [[3, 18, 16, 5, 19, 8, 6, 21], [14, 4, 17, 2, 22, 7, 20, 10]],
-	"knife": [[9, 13, 19, 3, 21, 4, 19, 9, 12, 16], [8, 14, 11, 17, 6, 22, 3, 19]],
-	"pistol": [[3, 7, 21, 7, 21, 11, 12, 11, 11, 14, 9, 14, 8, 20, 3, 20, 5, 11, 3, 11]],
-	"rifle": [[1, 10, 7, 9, 16, 9, 16, 10, 23, 10, 23, 12, 15, 12, 14, 13, 12, 13, 13, 18, 10, 18, 9, 13, 7, 13, 2, 16, 1, 16]],
-	"grenade": [[8,8,15,8,18,12,18,17,15,21,9,21,6,18,5,13],[9,7,9,4,14,4,14,7],[12,3,18,3,22,10,20,11,17,5,12,5],[6,14,18,14],[11,8,11,21],[15,8,15,21]],
-	"parts": [[2,13,5,10,9,10,15,4,15,2,20,2,17,5,19,7,22,4,22,8,18,11,16,10,10,16,10,19,7,22,3,22,6,19,4,17,2,19]],
-	"gloves": [[5,19,4,15,1,11,2,9,5,12,6,5,8,5,8,11,9,3,11,3,11,10,13,3,15,4,14,11,17,6,19,7,17,15,14,19,14,21,6,21],[5,17,15,17]],
-	"belt": [[2,8,22,8,22,15,2,15],[8,7,16,7,16,16,8,16],[10,11,15,11]],
-	"pouches": [[2,6,10,6,10,20,2,20],[13,6,21,6,21,20,13,20],[2,11,10,11],[13,11,21,11]],
-	"ammo": [[4, 9, 5.5, 5, 7, 9, 7, 19, 4, 19], [10, 9, 11.5, 5, 13, 9, 13, 19, 10, 19], [16, 9, 17.5, 5, 19, 9, 19, 19, 16, 19]],
-	"food": [[6, 5, 18, 5, 18, 20, 6, 20], [6, 8, 18, 8], [6, 17, 18, 17]],
-	"water": [[10, 2, 14, 2, 14, 6, 17, 9, 17, 21, 7, 21, 7, 9, 10, 6], [7, 13, 17, 13]],
-	"bandage": [[4, 7, 20, 7, 20, 18, 4, 18], [12, 9, 12, 16], [8.5, 12.5, 15.5, 12.5]],
-	"medicine": [[9, 3, 15, 3, 15, 6, 9, 6], [7, 7, 17, 7, 17, 21, 7, 21], [12, 11, 12, 17], [9, 14, 15, 14]],
-	"vest": [[6, 3, 9, 3, 10, 7, 14, 7, 15, 3, 18, 3, 20, 10, 19, 21, 5, 21, 4, 10], [12, 8, 12, 20]],
-	"back": [[9, 2, 15, 2, 15, 5, 9, 5], [6, 6, 18, 6, 20, 10, 20, 21, 4, 21, 4, 10], [7, 14, 17, 14]],
-	"head": [[3, 15, 4, 9, 8, 5, 14, 4, 19, 8, 21, 15, 15, 15, 14, 18, 12, 15]],
-	"body": [[8, 3, 16, 3, 22, 8, 19, 12, 17, 10, 17, 21, 7, 21, 7, 10, 5, 12, 2, 8]],
-	"legs": [[7, 3, 17, 3, 19, 21, 14, 21, 12, 9, 10, 21, 5, 21]],
-	"feet": [[5, 5, 12, 5, 12, 12, 20, 15, 21, 19, 5, 19], [5, 17, 21, 17]],
-	"box": [[4, 8, 12, 4, 20, 8, 20, 18, 12, 22, 4, 18], [4, 8, 12, 12], [20, 8, 12, 12], [12, 12, 12, 22]],
-}
-## id나 착용 부위에 이 낱말이 들어 있으면 그 윤곽을 쓴다. 탄약이 총보다 먼저 걸려야 한다
-const WORDS := {
-	"9mm": "ammo", "556": "ammo","ammo": "ammo", "bullet": "ammo", "pistol": "pistol", "rifle": "rifle", "knife": "knife", "pipe": "pipe",
-	"vest": "vest", "armor": "vest", "pack": "back", "bag": "back", "helmet": "head", "cap": "head", "mask": "head",
-	"coat": "body", "jacket": "body", "shirt": "body", "uniform": "body", "pants": "legs", "boot": "feet",
-	"shoe": "feet", "glove": "gloves", "trousers": "legs", "med": "medicine", "pill": "medicine",
-}
 
 ## 접속 화면에서 고른 값. "host"나 "join"을 받은 쪽이 읽는다
 var keep_survivor := true
+var pvp := true
+var family_damage := true
 var address: String = "127.0.0.1"
 var port: int = 29103
 var faction: int = 0
@@ -61,6 +32,7 @@ var _linked := false
 var _shade := Control.new()
 var _panel := PanelContainer.new()
 var _scroll := ScrollContainer.new()
+var _rows := 0
 var _body := VBoxContainer.new()
 var _foot := VBoxContainer.new()
 var _title: Label
@@ -69,24 +41,35 @@ var _status: Label
 var _port_box: SpinBox
 
 
-## 장비 윤곽을 직접 그리는 한 줄 버튼
+## 같은 그림을 가방, 장비, 수납장과 마우스 설명에 사용한다.
 class Row extends Button:
-	var gear := "box"
-	var tint := INK
+	var picture: AtlasTexture
 	var lit := false
 
 	func _draw() -> void:
 		if lit:
 			draw_rect(Rect2(0.0, 5.0, 2.0, size.y - 10.0), AMBER)
-		var at := Vector2(11.0, (size.y - 22.0) * 0.5)
-		for part: Array in SHAPES[gear]:
-			var points := PackedVector2Array()
-			for i in range(0, part.size(), 2):
-				points.append(at + Vector2(part[i], part[i + 1]) * 22.0 / 24.0)
-			if points.size() == 2:
-				draw_line(points[0], points[1], CUT, 1.3, true)
-			else:
-				draw_colored_polygon(points, tint)
+		var opacity := 0.45 if disabled and not lit else 1.0
+		draw_texture_rect(picture, Rect2(6.0, (size.y - 34.0) * 0.5, 34.0, 34.0), false, Color(Color.WHITE, opacity))
+
+	func _make_custom_tooltip(for_text: String) -> Object:
+		var box := HBoxContainer.new()
+		box.add_theme_constant_override("separation", 9)
+		var preview := TextureRect.new()
+		preview.texture = picture
+		preview.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		preview.custom_minimum_size = Vector2(68, 68)
+		box.add_child(preview)
+		var info := Label.new()
+		info.text = for_text
+		info.add_theme_font_size_override("font_size", 12)
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info.custom_minimum_size.x = 195.0
+		info.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		box.add_child(info)
+		return box
 
 
 func _init() -> void:
@@ -134,38 +117,76 @@ func close() -> void:
 	visible = false
 
 
+func open_shelf(kit, title:String, stock:Dictionary, spare:Dictionary, storing:bool) -> void:
+	var scenery: String="" if storing else str(stock.get("note",""))
+	_rows=spare.size() if storing else stock.bag.size()+stock.get("supplies",{}).size()
+	if not scenery.is_empty():_rows+=1
+	_begin("shelf", "보관할 물건 선택" if storing else title.trim_suffix(" 조사"))
+	if not scenery.is_empty():_wrap(_text(_body,scenery,11,DIM))
+	_show_load(kit)
+	var grid:=_grid(1 if storing else 2)
+	if storing:
+		if spare.is_empty(): _text(_body,"보관할 여분이 없다.",13,DIM)
+		for item:String in spare:
+			_item(kit,item,"",spare[item],false,true)
+		_button(grid,"보관함 보기",_pick.bind("switch"))
+	else:
+		for group:Dictionary in [stock.get("supplies",{}),stock.bag]:
+			for item:String in group:
+				_item(kit,item,"",group[item],false,true)
+		_button(grid,"보관하기",_pick.bind("switch"))
+		_button(grid,"모두 챙기기",_pick.bind("all"))
+
+
 ## 가방. 손에 들거나 입은 것은 호박색으로 표시한다
-func open_bag(kit, life: Dictionary) -> void:
+var food_action:Button
+var recipe:={}
+func refresh_food(options:Dictionary)->void:
+	if options==recipe:return
+	recipe=options
+	food_action.visible=not recipe.is_empty()
+	if food_action.visible:
+		food_action.text=recipe.values()[0]
+		food_action.disabled=recipe.has("wait")
+
+func _meal()->void:
+	if not recipe.is_empty() and not recipe.has("wait"):_pick(recipe.keys()[0])
+
+func open_bag(kit, life: Dictionary, actor = null,options:Dictionary={}) -> void:
 	_begin("bag", "현장 가방")
-	var weight := float(kit.weight())
-	var capacity := float(kit.capacity())
-	_note.text = "%.1f / %.1f kg" % [weight, capacity]
+	_show_load(kit)
 	if kit.protection() > 0.0:
 		_note.text = "방호 %d%%   " % roundi(100.0 * kit.protection()) + _note.text
-	_note.add_theme_color_override("font_color", ALERT if weight > capacity else DIM)
 	var weapon := str(kit.weapon)
 	var worn := {}
 	for slot in kit.worn:
 		if kit.worn[slot]:
 			worn[str(kit.worn[slot])] = str(slot)
 	# 장비를 한 번만 나열하고 장착 중인 항목은 위로 모은다.
+	if actor != null:
+		var health := preload("res://src/neighborhood/medicine.gd").report(actor,life)
+		if health != "": _text(_body, health,12,ALERT)
+	food_action=_button(_body,"",_meal)
+	food_action.hide()
+	recipe={}
+	refresh_food(options)
 	_text(_body, "장비", 11, DIM)
-	_item(kit, weapon, "", "사용", kit.bag.get(weapon,0), true, weapon != "fist")
+	_item(kit, weapon, "사용", kit.bag.get(weapon,0), true, weapon != "fist")
 	for id: String in worn:
-		_item(kit, id, worn[id], "착용", kit.bag.get(id,0), true, true)
+		_item(kit, id, "착용", kit.bag.get(id,0), true, true)
 	_text(_body, "소지품", 11, DIM)
 	var shown := 0
 	for id in kit.bag:
 		var count := int(kit.bag[id])
 		if count > 0 and id != weapon and not worn.has(id):
-			_item(kit, id, "", "", count, false, true)
+			_item(kit, id, "", count, false, true)
 			shown += 1
 	for key in life:
 		var id := str(key)
 		if NEEDS.has(id) or int(kit.bag.get(id, 0)) > 0 or not (life[key] is int or life[key] is float):
 			continue
 		if SUPPLIES.has(id) or kit.LABELS.has(id):
-			_item(kit, id, "", "", int(life[key]), false, int(life[key]) > 0)
+			_item(kit, id, "", int(life[key]), false, int(life[key]) > 0)
 			shown += 1
 	if shown == 0:
 		_text(_body, "가방이 비어 있다", 12, DIM)
@@ -186,7 +207,42 @@ func open_bag(kit, life: Dictionary) -> void:
 ## 세력 회의. 보고는 스크롤하고 버튼은 아래에 고정한다
 var atlas
 var situation: Label
+var orders:GridContainer
+var offered:Dictionary={}
 var waypoint := Vector2.INF
+
+func _finder()->void:
+	var row:=HBoxContainer.new()
+	_body.add_child(row)
+	var kinds:=OptionButton.new()
+	kinds.add_item("건물 찾기")
+	for category:String in atlas.Region.KINDS:kinds.add_item(category)
+	kinds.custom_minimum_size.x=104
+	kinds.add_theme_font_size_override("font_size",12)
+	kinds.get_popup().add_theme_font_size_override("font_size",13)
+	row.add_child(kinds)
+	var upper:=CheckBox.new()
+	upper.text="2층"
+	upper.add_theme_font_size_override("font_size",12)
+	row.add_child(upper)
+	var label:=Label.new()
+	label.add_theme_font_size_override("font_size",12)
+	label.clip_text=true
+	label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var locate:=func(again:bool)->void:
+		if kinds.selected==0:
+			atlas._selected_kind=-1
+			label.text=""
+			return
+		label.text=atlas.locate(kinds.selected-1,upper.button_pressed,again)
+	var next:=_button(row,"다음",locate.bind(true))
+	next.disabled=true
+	next.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	row.add_child(label)
+	kinds.item_selected.connect(func(index:int):
+		next.disabled=index==0
+		locate.call(false))
+	upper.toggled.connect(func(_on):locate.call(false))
 
 func open_map(at:Vector3, heading:float, hour:int, routes:Array, supplies:Array[Vector3], actions:Dictionary, report:String, message:String) -> void:
 	_begin("map","권역 지도     %02d시" % hour)
@@ -198,13 +254,28 @@ func open_map(at:Vector3, heading:float, hour:int, routes:Array, supplies:Array[
 	atlas.routes = routes
 	atlas.marked.connect(func(where:Vector2): waypoint=where)
 	_body.add_child(atlas)
-	_wrap(_text(_body,"왼쪽 클릭  목적지     오른쪽 클릭  지우기     주황  시민   파랑  군인   분홍  정치",12,DIM))
+	atlas.recenter()
+	_finder()
+	_wrap(_text(_body,"휠 확대   끌어 이동   클릭 목적지   우클릭 해제      주황 시민   파랑 군인   분홍 정치",12,DIM))
 	situation = _text(_body,report,13,INK)
 	_wrap(situation)
 	_note.text = message
-	var grid := _grid(3)
+	orders=_grid(3)
+	offered={}
+	refresh_orders(actions)
+
+func refresh_orders(actions:Dictionary)->void:
+	if actions==offered:return
+	offered=actions
+	for child in orders.get_children():
+		orders.remove_child(child)
+		child.queue_free()
 	for id:String in actions:
-		_button(grid,actions[id],_pick.bind(id))
+		var action := _button(orders,actions[id],_pick.bind(id))
+		if id.begins_with("make_"):
+			action.icon = Icons.picture(id.trim_prefix("make_"))
+			action.add_theme_constant_override("icon_max_width", 22)
+			action.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
 func open_council(report: String, read_only := false) -> void:
 	_begin("council", "세력 회의")
@@ -219,23 +290,27 @@ func open_council(report: String, read_only := false) -> void:
 
 
 ## 근거리 접속. 상태 문구만 바뀌면 입력 중인 칸을 건드리지 않는다
-func open_lan(status: String, connected: bool) -> void:
+func open_lan(status: String, connected: bool, local_addresses := "") -> void:
 	if visible and _view == "lan" and _linked == connected:
 		_status.text = status
 		return
-	_begin("lan", "근거리 접속")
 	_linked = connected
+	_begin("lan", "근거리 접속")
 	_note.text = "연결됨" if connected else "연결 안 됨"
 	_note.add_theme_color_override("font_color", AMBER if connected else DIM)
 	_status = _text(_body, status, 12, INK)
 	_wrap(_status)
-	_text(_body, "주소", 11, DIM)
-	var field := LineEdit.new()
-	field.text = address
-	field.placeholder_text = "192.168.0.10"
-	field.editable = not connected
-	field.text_changed.connect(func(text: String) -> void: address = text.strip_edges())
-	_body.add_child(field)
+	if local_addresses.is_empty():
+		_text(_body, "주소", 11, DIM)
+		var field := LineEdit.new()
+		field.text = address
+		field.placeholder_text = "192.168.0.10"
+		field.editable = not connected
+		field.text_changed.connect(func(text: String) -> void: address = text.strip_edges())
+		_body.add_child(field)
+	else:
+		_text(_body, "참가자에게 알려 줄 주소", 11, DIM)
+		_wrap(_text(_body, local_addresses, 13, AMBER))
 	_text(_body, "포트", 11, DIM)
 	_port_box = SpinBox.new()
 	_port_box.min_value = 1024
@@ -258,6 +333,19 @@ func open_lan(status: String, connected: bool) -> void:
 	if connected:
 		_button(grid, "연결 끊기", _pick.bind("leave"))
 	else:
+		var options := HBoxContainer.new()
+		_body.add_child(options)
+		_text(options,"방 개설",11,DIM)
+		var duel := CheckBox.new()
+		duel.text = "PvP"
+		duel.button_pressed = pvp
+		duel.toggled.connect(func(active: bool): pvp = active)
+		options.add_child(duel)
+		var family := CheckBox.new()
+		family.text = "가족 공격"
+		family.button_pressed = family_damage
+		family.toggled.connect(func(active: bool): family_damage = active)
+		options.add_child(family)
 		var remember := CheckBox.new()
 		remember.text = "참가 시 이 기기의 인물 이어하기"
 		remember.button_pressed = keep_survivor
@@ -280,7 +368,7 @@ func _input(event: InputEvent) -> void:
 		return
 	var code: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
 	# 주소를 적는 동안 I는 글자다
-	if not code in CLOSE_KEYS or (code in [KEY_I, KEY_M] and get_viewport().gui_get_focus_owner() is LineEdit):
+	if (not code in CLOSE_KEYS and not (code==KEY_F and _view=="shelf")) or (code in [KEY_I, KEY_M] and get_viewport().gui_get_focus_owner() is LineEdit):
 		return
 	if not event.echo:
 		close()
@@ -315,7 +403,11 @@ func _layout() -> void:
 	_panel.offset_right = -gap
 	_panel.offset_left = -gap - minf(620.0 if _view=="map" else clampf(view.x * 0.3, 320.0, 400.0), view.x - gap * 2.0)
 	_panel.offset_top = gap
-	var tall := 660.0 if _view in ["bag","map"] else (426.0 if _view == "lan" else 354.0)
+	var tall := 660.0 if _view in ["bag","map","shelf"] else 354.0
+	if _view=="neighbors":tall=534.0
+	if _view=="city":tall=545.0
+	if _view=="lan": tall = 430.0 if _linked else 410.0
+	if _view=="shelf": tall=clampf(122.0+42.0*_rows,178.0,620.0)
 	_panel.offset_bottom = minf(-gap, gap + tall - view.y)
 
 
@@ -328,6 +420,7 @@ func _begin(view: String, title: String) -> void:
 	_port_box = null
 	_title.text = title
 	_note.text = ""
+	_note.add_theme_color_override("font_color",DIM)
 	# 눌린 버튼의 신호 안에서 불릴 수 있어 바로 지우지 않고 숨긴 뒤 지운다
 	for holder: Control in [_body, _foot]:
 		for child: Control in holder.get_children():
@@ -337,11 +430,19 @@ func _begin(view: String, title: String) -> void:
 	_layout()
 
 
-func _item(kit, id: String, slot: String, state: String, count: int, lit: bool, usable: bool) -> void:
+## 12g짜리 탄 한 발도 한도를 바꾼다. 끝의 0은 생략하고 그램 단위까지 표시한다.
+func _show_load(kit) -> void:
+	var weight := float(kit.weight())
+	var capacity := float(kit.capacity())
+	_note.text = "%s / %s kg" % [String.num(weight, 3), String.num(capacity, 3)]
+	_note.add_theme_color_override("font_color", ALERT if weight > capacity else DIM)
+
+
+func _item(kit, id: String, state: String, count: int, lit: bool, usable: bool) -> void:
 	var row := Row.new()
-	row.gear = _shape(id, slot)
+	row.picture = Icons.picture(id)
+	row.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	row.lit = lit
-	row.tint = AMBER if lit else (INK if usable else Color(DIM, 0.5))
 	row.theme_type_variation = &"GearRowLit" if lit else &"GearRow"
 	row.text = str(kit.LABELS.get(id, SUPPLIES.get(id, "맨손" if id == "fist" else id)))
 	row.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -349,8 +450,10 @@ func _item(kit, id: String, slot: String, state: String, count: int, lit: bool, 
 	row.custom_minimum_size.y = 36.0
 	row.focus_mode = Control.FOCUS_NONE
 	row.disabled = not usable
+	var detail := Household.describe(id)
+	row.tooltip_text = row.text if detail.is_empty() else row.text + "\n" + detail
 	row.pressed.connect(_pick.bind(id))
-	if kit.bag.has(id):
+	if _view=="bag" and kit.bag.has(id):
 		row.gui_input.connect(func(event: InputEvent) -> void:
 			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 				_pick("drop_"+id)
@@ -359,7 +462,7 @@ func _item(kit, id: String, slot: String, state: String, count: int, lit: bool, 
 	var notes := PackedStringArray()
 	if not state.is_empty():
 		notes.append(state)
-	if kit.loaded.has(id):
+	if _view=="bag" and kit.loaded.has(id):
 		notes.append("%d / %d" % [kit.loaded[id],kit.GUNS[id].mag])
 	elif kit.ARMOR.has(id):
 		notes.append("%d%%" % roundi(kit.ARMOR[id] * 100.0))
@@ -367,20 +470,17 @@ func _item(kit, id: String, slot: String, state: String, count: int, lit: bool, 
 		notes.append("+%d kg" % int(kit.CARRY[id] / 1000))
 	if count > 0 or not lit:
 		notes.append("×%d" % count)
-	var note := _text(row, "  ".join(notes), 11, AMBER if lit else DIM)
+	var color := AMBER if lit else DIM
+	if lit and _view == "bag" and kit.SLOT_OF.has(id):
+		var excess: int = kit.removal_excess(id)
+		if excess > 0:
+			row.tooltip_text += "\n" + "  ".join(notes)
+			notes = PackedStringArray(["해제 시 %s 초과" % kit.mass_label(excess)])
+			color = ALERT
+	var note := _text(row, "  ".join(notes), 11, color)
 	note.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	note.offset_right = -10.0
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-
-
-func _shape(id: String, slot: String) -> String:
-	for key: String in [slot, id]:
-		if SHAPES.has(key):
-			return key
-	for word: String in WORDS:
-		if id.contains(word) or slot.contains(word):
-			return WORDS[word]
-	return "box"
 
 
 func _gauge(parent: Control, title: String, value: float, urgent: bool) -> void:
@@ -401,12 +501,12 @@ func _gauge(parent: Control, title: String, value: float, urgent: bool) -> void:
 	cell.add_child(bar)
 
 
-func _grid(columns: int) -> GridContainer:
+func _grid(columns: int, in_body:=false) -> GridContainer:
 	var grid := GridContainer.new()
 	grid.columns = columns
 	grid.add_theme_constant_override("h_separation", 12 if _view == "bag" else 5)
 	grid.add_theme_constant_override("v_separation", 5)
-	_foot.add_child(grid)
+	(_body if in_body else _foot).add_child(grid)
 	return grid
 
 
@@ -467,7 +567,7 @@ func _make_theme() -> Theme:
 	look.set_type_variation("GearRow", "Button")
 	look.set_type_variation("GearRowLit", "Button")
 	for type: String in ["Button", "GearRow", "GearRowLit"]:
-		var left := 10.0 if type == "Button" else 42.0
+		var left := 10.0 if type == "Button" else 46.0
 		var right := 10.0 if type == "Button" else 112.0
 		var lit := type == "GearRowLit"
 		var base := Color(AMBER, 0.1) if lit else Color(1, 1, 1, 0.04)

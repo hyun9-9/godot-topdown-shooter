@@ -84,7 +84,7 @@ func _build(folder: String, item: String) -> Error:
 		arrays[Mesh.ARRAY_BONES] = bones
 		arrays[Mesh.ARRAY_WEIGHTS] = weights
 		arrays[Mesh.ARRAY_INDEX] = indices
-		preload("res://tools/bodykit/limb_profile.gd").refine(arrays, sex, item)
+		preload("res://tools/bodykit/limb_profile.gd").refine(arrays, sex, item, meta.bones)
 		if item == "basic_shirt" or (item == "basic_gloves" and sex == "female"):
 			preload("res://tools/bodykit/shirt_cuffs.gd").append_to(arrays, sex, meta.bones, item == "basic_gloves")
 		var mesh := ArrayMesh.new()

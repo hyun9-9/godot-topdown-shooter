@@ -84,6 +84,10 @@ func _ready() -> void:
 	add_child(field)
 	field.setup(self)
 	enter_map(first_map)
+	if "--baegun" in OS.get_cmdline_user_args():
+		_open_korea.call_deferred(true)
+	elif "--korea" in OS.get_cmdline_user_args():
+		_open_korea.call_deferred()
 	if map is ParkingLot:
 		for scene_id in ["indoor", "stairs", "walk", "family", "surfaces"]:
 			if OS.get_cmdline_user_args().has("--" + scene_id):
@@ -135,6 +139,7 @@ func practice(mode: String) -> void:
 func _physics_process(delta: float) -> void:
 	if not map is ParkingLot:
 		return
+	field.shared.care.step(field.shared,delta)
 	if field.shared.client():
 		building.remote_step()
 	else:
@@ -142,7 +147,7 @@ func _physics_process(delta: float) -> void:
 		fight.tick(delta, building, map, _busy_hands())
 	field.advance(delta)
 	var actor := _player.character
-	var blocked: bool = not actor.health.is_alive() or map.patrol.checkpoint.is_active()
+	var blocked: bool = not actor.health.is_alive() or field.stopped(actor)
 	var result := "" if field.shared.client() else first_stores.tick(delta, actor.position, blocked or actor.state == actor.State.RUN)
 	if not result.is_empty():
 		_combat_hud.announce(result)
@@ -157,6 +162,8 @@ func _physics_process(delta: float) -> void:
 			_shop_prompt.text = first_stores.prompt(actor.position)
 	if not blocked and not _busy_hands() and _shop_prompt.text.is_empty():
 		_shop_prompt.text = field.hint()
+	if actor.health.is_alive() and map.patrol.checkpoint.accepts_stow(actor):
+		_shop_prompt.text = "E   무기 넣기" if actor.move_direction.is_zero_approx() else "멈춘 뒤 E   무기 넣기"
 	_shop_prompt.visible = not _shop_prompt.text.is_empty()
 	_update_objective()
 
@@ -196,11 +203,29 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+func _open_korea(baegun := false) -> void:
+	if room.online() or has_node("KoreaExplorer"):
+		return
+	var explorer: CanvasLayer
+	if baegun:
+		explorer = preload("res://src/baegun/expedition.gd").new()
+	else:
+		explorer = preload("res://src/korea/explorer.gd").new()
+	explorer.name = "KoreaExplorer"
+	add_child(explorer)
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or event.alt_pressed:
 		return
 	var code: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
 	var viewport := get_viewport()
+	if code in [KEY_P, KEY_O] and not room.online():
+		if map is ParkingLot and (_busy_hands() or map.patrol.detected or not _player.character.health.is_alive()):
+			return
+		viewport.set_input_as_handled()
+		_open_korea(code==KEY_O)
+		return
 	if map is ParkingLot and field.key(code):
 		viewport.set_input_as_handled()
 		return
@@ -238,7 +263,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if code == KEY_E and map is ParkingLot:
 		var actor := _player.character
-		if actor.health.is_alive() and not map.patrol.checkpoint.is_active() and first_stores.searching < 0:
+		if actor.health.is_alive() and not field.stopped(actor) and first_stores.searching < 0:
 			if building.at_gate():
 				building.toggle_gate()
 			else:
@@ -380,7 +405,7 @@ func _update_objective() -> void:
 	var phase := check.phase if check.subject == _player.character else Checkpoint.Phase.IDLE
 	_player.character.set_hands_up(alive and phase == Checkpoint.Phase.INSPECT)
 	if not alive:
-		_alert_hud.show_down(building.entered)
+		_alert_hud.show_down(building.entered,field.shared.client())
 	else:
 		var threats: Array[Dictionary] = map.patrol.threats()
 		for team in field.watch.squads:

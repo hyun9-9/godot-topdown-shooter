@@ -36,6 +36,8 @@ const PROMPTS := {
 const SAVE_PATH := "user://block_103_preview.save"
 
 var save_path := SAVE_PATH
+var quiet_save:=false
+var save_ok:=false
 var _loaded := {}
 var district := District.new()
 var level := 1
@@ -332,6 +334,7 @@ func _act() -> void:
 				resident.restore_stamina()
 			_say("잠시 눈을 붙였다." if rest >= 60.0 else "경보에 잠이 깼다.")
 			_advance(rest)
+			District.Medicine.tick(resident,district.life,rest)
 			# 건너뛴 시간만큼 부상도 쉬게 한다. 자는 동안 굶어 숨졌다면 건드리지 않는다.
 			if resident.health.is_alive():
 				resident.rest_injury(rest)
@@ -356,6 +359,7 @@ func _hurt(damage: float, direction: Vector3) -> void:
 func _bleed(_damage: float, _direction: Vector3) -> void:
 	if resident.health.is_alive():
 		district.life.bleeding = true
+		District.Medicine.Wounds.hit(district.life,resident.wound_part(),_damage)
 	_sync_condition()
 
 
@@ -408,7 +412,9 @@ func _sync_condition() -> void:
 
 ## 모든 장소에서 함께 쓰는 소지품 사용. 지혈은 출혈만 멈추고 체력, 통증과 절뚝임은 그대로 둔다.
 func _use(item: String) -> String:
+	var before:int=district.life.get(item,0)
 	var message := district.use(item)
+	if item=="bandage" and district.life.bandage<before:District.Medicine.Wounds.treat(district.life,item)
 	_sync_condition()
 	return message
 
@@ -569,6 +575,7 @@ func _save_location() -> Dictionary:
 
 
 func _save() -> void:
+	save_ok=false
 	var temp := save_path + ".tmp"
 	var file := FileAccess.open(temp, FileAccess.WRITE)
 	if file == null:
@@ -604,6 +611,7 @@ func _save() -> void:
 	file.close()
 	if (
 		not ok
+		or not _read_checked(temp,false)
 		or (
 			DirAccess.rename_absolute(
 				ProjectSettings.globalize_path(temp), ProjectSettings.globalize_path(save_path)
@@ -613,6 +621,8 @@ func _save() -> void:
 	):
 		_say("저장 실패")
 		return
+	save_ok=true
+	if quiet_save:return
 	Cue.play(self,&"ui/confirm",null,-14.0)
 	_say("103동 기록 저장")
 
@@ -629,9 +639,11 @@ func _valid_slot(data: Dictionary) -> bool:
 		return false
 	if data.get("street", false):
 		var east := Rect2(41,17,240,141).has_point(Vector2(pos.x,pos.z))
-		if data.level != 1 or absf(pos.y) > (18.0 if east else 0.5) or not has_method("at_gate"):
+		if data.level != 1 or not has_method("at_gate"):
 			return false
-		if not (east or Rect2(-19.1,-14.65,38.2,31.65).has_point(Vector2(pos.x,pos.z)) or Rect2(-41,16.4,82,141.6).has_point(Vector2(pos.x,pos.z)) or Rect2(-26,-12,10,24).has_point(Vector2(pos.x,pos.z))):
+		if not District.Region.valid(pos) and absf(pos.y) > (18.0 if east else 0.5):
+			return false
+		if not (east or District.Region.valid(pos) or Rect2(-19.1,-14.65,38.2,31.65).has_point(Vector2(pos.x,pos.z)) or Rect2(-41,16.4,82,141.6).has_point(Vector2(pos.x,pos.z)) or Rect2(-26,-12,10,24).has_point(Vector2(pos.x,pos.z))):
 			return false
 	elif absf(pos.x) > 6.8 or absf(pos.z) > 4.4 or absf(pos.y) > 0.5:
 		return false
@@ -688,7 +700,15 @@ func _dress(model: Model, person: Dictionary) -> void:
 
 ## 현재 세계에 반영하기 전 저장 슬롯 전체를 확인한다.
 func read_slot() -> bool:
-	var file := FileAccess.open(save_path, FileAccess.READ)
+	var copy:=save_path+".lan"
+	var backup:=FileAccess.file_exists(copy)
+	var newer:=backup and (not FileAccess.file_exists(save_path) or FileAccess.get_modified_time(copy)>FileAccess.get_modified_time(save_path))
+	if newer and _read_checked(copy):return true
+	if _read_checked(save_path):return true
+	return backup and not newer and _read_checked(copy)
+
+func _read_checked(path:String,apply:=true) -> bool:
+	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return false
 	var data: Variant = file.get_var(false)
@@ -706,8 +726,9 @@ func read_slot() -> bool:
 	for body in restored.bodies:
 		if not _valid_outfit(body):
 			return false
-	district = restored
-	_loaded = data
+	if apply:
+		district = restored
+		_loaded = data
 	return true
 
 

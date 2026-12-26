@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/polyfork_preview.gd" id="1_gallery"]
+
+[node name="PolyforkPreview" type="Node3D"]
+script = ExtResource("1_gallery")

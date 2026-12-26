@@ -32,7 +32,11 @@ static func append_to(arrays: Array, sex: String, names: Array, lining := false)
 	var ends := PackedInt32Array()
 	for i in points.size():
 		var x := absf(points[i].x)
-		colors.append(Color(1.0 - smoothstep(0.43, 0.53, x), 1, 1))
+		# 셔츠의 볼륨을 주는 여유분은 팔과 옆구리가 닿는 안쪽에서만 줄인다.
+		var ease := 1.0 - smoothstep(0.43, 0.53, x)
+		var inner := smoothstep(0.074, 0.133, x) * (1.0 - smoothstep(0.32, 0.42, x))
+		inner *= smoothstep(0.865, 0.971, points[i].y) * (1.0 - smoothstep(1.095, 1.16, points[i].y))
+		colors.append(Color(ease * (1.0 - inner), 1, 1))
 		if x > 0.52:
 			ends.append(i)
 	var rings: Array = GLOVE_LINING if lining else RINGS[sex]

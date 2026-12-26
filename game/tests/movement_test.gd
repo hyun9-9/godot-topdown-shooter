@@ -45,6 +45,17 @@ func _initialize() -> void:
 		await _restart()
 		await scenario.call()
 		print("movement_test: %s %s" % ["ok  " if _failures == before else "FAIL", scenario.get_method()])
+	# 마지막 이동 입력을 해제하고, 장면이 참조한 리소스가 정리되는 프레임까지 검사한다.
+	_hold([])
+	_aim(false)
+	unload_current_scene()
+	# --fixed-fps에서는 빈 장면의 물리 틱 여러 개가 실제 오디오 믹싱 한 번보다 짧다.
+	# 마지막 날숨의 페이드아웃과 참조 해제가 처리될 동안 메인 루프도 계속 돌린다.
+	var deadline := Time.get_ticks_msec()+150
+	while Time.get_ticks_msec()<deadline:
+		OS.delay_msec(4)
+		await process_frame
+	OS.remove_logger(_errors)
 	print("movement_test: %s" % ("PASS" if _failures == 0 else "FAIL (%d checks)" % _failures))
 	quit(0 if _failures == 0 else 1)
 

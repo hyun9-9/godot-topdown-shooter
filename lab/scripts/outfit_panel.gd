@@ -160,6 +160,7 @@ func _add_card(item: String, text: String, picture: Texture2D) -> void:
 	card.toggle_mode = true
 	card.focus_mode = Control.FOCUS_NONE
 	card.text = text
+	card.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	card.icon = picture
 	card.expand_icon = true
 	card.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER

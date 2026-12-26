@@ -1,5 +1,10 @@
 extends Node
 ## 각 장소의 가방, 조사와 전투 입력. 손님의 입력도 방장의 같은 판정을 거친다.
+const Region := preload("res://src/world/region.gd")
+const Medicine := preload("res://src/neighborhood/medicine.gd")
+const Intercity := preload("res://src/world/intercity.gd")
+var cities: Intercity
+var fleet
 const Inventory := preload("res://src/neighborhood/inventory.gd")
 const Guard := preload("res://src/patrol/guard.gd")
 const Sight := preload("res://src/patrol/sight.gd")
@@ -9,6 +14,9 @@ const Held := preload("res://src/character/held.gd")
 const PLOTS := [Rect2(-38,89,30,16), Rect2(-38,66,13,18), Rect2(27,89,11,15)]
 const RADIO := Vector3(3.6,0,155.4)
 const START := Vector3(1.21, 0, 13.56)
+var shelf_id := ""
+var shelf_revision := 0
+var storing := false
 var panel := preload("res://src/ui/field_panel.gd").new()
 const Ordnance := preload("res://src/combat/ordnance.gd")
 var guns: Ordnance
@@ -23,7 +31,7 @@ var venues
 var borough
 
 func sheltered(at: Vector3) -> bool:
-	return is_instance_valid(venues) and venues.inside(at)>=0
+	return (is_instance_valid(venues) and venues.inside(at)>=0) or Region.indoor(at)
 
 func indoors(at: Vector3) -> bool:
 	return (absf(at.x)<7.05 and at.z < -14.55 and at.z >= -23.55 and at.y < 15.95) or main.first_stores.indoors(at) or sheltered(at)
@@ -34,6 +42,7 @@ func cue(id: StringName, at: Vector3, gain := 0.0) -> void:
 		main.room.send_world({"event":String(id),"at":at,"db":gain},true)
 
 var case: Node3D
+var contacts:={}
 var parcels := {}
 var hero
 var kit
@@ -77,6 +86,11 @@ func attach() -> void:
 	main.map.add_child(borough)
 	# 지번과 산길은 고정하고 날씨·물자·사건만 세계별로 다르게 뽑는다.
 	borough.setup(4107)
+	cities = Intercity.new()
+	main.map.add_child(cities)
+	fleet=preload("res://src/world/fleet.gd").new()
+	main.map.add_child(fleet)
+	fleet.setup(self)
 	weather = preload("res://src/world/weather.gd").new()
 	main.map.add_child(weather)
 	weather.setup(main.map,main._camera)
@@ -96,6 +110,11 @@ func attach() -> void:
 		shop._box(case,Vector3(s*0.25,0.26,0.245),Vector3(0.084,0.09,0.025),"aaa999")
 
 func reset() -> void:
+	for actor in contacts.values():
+		if is_instance_valid(actor):actor.queue_free()
+	contacts.clear()
+	shared.contacts.clear()
+	shared.care.pace=1.0
 	for parcel in parcels.values():
 		if is_instance_valid(parcel):
 			parcel.queue_free()
@@ -104,11 +123,17 @@ func reset() -> void:
 	panel.waypoint=Vector2.INF
 	kit = null
 	hero.armor = 0.0
+	hero.held_weapon = "fist"
 	hand.equip("fist")
 	meters.text = ""
 	queued_shot = false
 	queued_throw = false
 	area = ""
+	if is_instance_valid(cities): cities.changed()
+	if is_instance_valid(fleet):
+		fleet.drivers.clear()
+		fleet.riders.clear()
+		fleet.speeds.clear()
 	if is_instance_valid(watch):
 		watch.reset()
 	if is_instance_valid(guns):
@@ -120,6 +145,7 @@ func reset() -> void:
 func sync_gear() -> void:
 	kit = main.building.district.kit
 	hero.armor = kit.protection()
+	hero.held_weapon = kit.weapon
 	if hand.equipped != kit.weapon:
 		hand.equip(kit.weapon)
 	main.fight.style = kit.weapon if not kit.weapon in Inventory.GUNS else "fist"
@@ -129,14 +155,17 @@ func say(message: String) -> void:
 		main._combat_hud.announce(message)
 
 func territory(at:Vector3) -> int:
+	var district := Region.city_at(Vector2(at.x,at.z))
+	if district >= 0: return district+7
 	if at.x > 41: return 4 if at.z<62 else (5 if at.z<108 else 6)
 	return 0 if at.z<17 else (1 if at.z<62 else (2 if at.z<108 else 3))
 
 func regional_report() -> String:
-	if shared.client(): return shared.region
+	var place:String="" if hero.position.z<1760 else Region.South.VILLAGES[Region.South.district(Vector2(hero.position.x,hero.position.z))]+" · 관할 "
+	if shared.client(): return place+shared.region
 	var d = main.building.district
 	d.campaign.register(1,d.factions.origin)
-	return d.campaign.report(1,territory(hero.position))
+	return place+d.campaign.report(1,territory(hero.position))
 
 func open_map(message: String = "") -> void:
 	var d = main.building.district
@@ -154,19 +183,61 @@ func open_map(message: String = "") -> void:
 	for i in land.supplies.size():
 		var at:Vector3=land.supplies[i]
 		if d.caches.has("case_%d"%i) or at.distance_to(hero.position)<10: points.append(at)
-	panel.open_map(hero.position,hero.rotation.y,weather.hour(),routes,points,d.campaign.ACTIONS,regional_report(),message)
+	panel.open_map(hero.position,hero.rotation.y,weather.hour(),routes,points,shared.choices if shared.client() else d.campaign.choices(1,territory(hero.position)),regional_report(),message)
 	panel.atlas.footprint.assign(borough.foot)
 	for site in venues.LOTS:
 		panel.atlas.footprint.append(Rect2(site[0]-site[2]*.5,site[1]-site[3]*.5,site[2],site[3]))
 	panel.atlas.claims=shared.flags if shared.client() else d.campaign.flags()
+	panel.atlas.intel=shared.map_data if shared.client() else d.campaign.intelligence(1)
+
+func container(who)->Dictionary:
+	if who.position.x>=281:
+		return Region.nearby(who.position,main.building.district,true)
+	var src:=nearby(who,true)
+	return src if src.has("slot") else {}
+
+func refresh_shelf(opening:=false) -> void:
+	var world=main.building.district
+	var source:=container(hero)
+	if not source.has("slot") or (not opening and source.id!=shelf_id):
+		panel.close()
+		return
+	shelf_id=source.id
+	var stock:=Region.stock(world,source)
+	var empty:bool=stock.bag.is_empty() and stock.get("supplies",{}).is_empty()
+	if opening: storing=empty
+	if empty and not storing:
+		panel.close()
+		return
+	var spare:=Region.spare(kit,world.life)
+	var revision:=hash([stock,spare,storing,kit.weight(),kit.capacity()])
+	if opening or shelf_revision!=revision:
+		panel.open_shelf(kit,source.title,stock,spare,storing)
+		shelf_revision=revision
 
 func select(id: String) -> void:
 	var world = main.building.district
 	if panel._view == "lan":
 		shared.connect_room(id)
 		return
-	if not hero.health.is_alive() or main.map.patrol.checkpoint.is_active():
+	if not hero.health.is_alive() or stopped(hero):
 		panel.close()
+		return
+	if panel._view == "shelf":
+		var source:=container(hero)
+		if source.get("id","")!=shelf_id or not source.has("slot"):
+			panel.close()
+			return
+		if id=="switch":
+			storing=not storing
+			refresh_shelf()
+			return
+		if storing: id="put_"+id
+		if shared.client():
+			main.room.action("shelf_"+id)
+		else:
+			say(collect(hero,kit,world.life,source,id))
+			refresh_shelf()
 		return
 	if panel._view == "map":
 		if shared.client():
@@ -175,6 +246,7 @@ func select(id: String) -> void:
 			world.campaign.register(1,world.factions.origin)
 			var result: String = world.act(1,id,territory(hero.position),world.life)
 			panel.situation.text = regional_report()
+			panel.refresh_orders(world.campaign.choices(1,territory(hero.position)))
 			panel.atlas.claims=world.campaign.flags()
 			panel._note.text = result
 			Cue.play(self,&"ui/select",null,-12.0)
@@ -191,9 +263,20 @@ func select(id: String) -> void:
 		return
 	say(use_item(hero, world.kit, id))
 	sync_gear()
-	panel.open_bag(kit,world.life)
+	panel.open_bag(kit,world.life,hero,kitchen())
+
+func kitchen()->Dictionary:
+	var d=main.building.district
+	return d.Kitchen.menu(d,hero.position)
 
 func use_item(who, gear, id: String) -> String:
+	if id in ["cook","serve"]:
+		if who.incapacity() or who.driving or who.passenger:return ""
+		var d=main.building.district
+		var supplies:Dictionary=d.life if who==hero else shared.guests[main.room.avatars.find_key(who)].life
+		var result:String=d.Kitchen.act(d,supplies,who.position,id)
+		if result.begins_with("수프를") or result.begins_with("따뜻한"):cue(&"field/kit",who.position,-6)
+		return result
 	if id.begins_with("drop_"):
 		var item := id.trim_prefix("drop_")
 		var world = main.building.district
@@ -218,6 +301,12 @@ func use_item(who, gear, id: String) -> String:
 		if who == hero:
 			return main.building._use(id)
 		return shared.use_supply(who,id)
+	if id in Medicine.ITEMS:
+		var health: Dictionary = main.building.district.life if who == hero else shared.guests[main.room.avatars.find_key(who)].life
+		var before: int = gear.bag.get(id,0)
+		var feedback := Medicine.use(who,health,gear,id)
+		if before > gear.bag.get(id,0): cue(&"field/cloth",who.global_position,-4.0)
+		return feedback
 	if id == "grenade":
 		return "H   바라보는 방향으로 투척"
 	if id in ["9mm","556"]:
@@ -234,20 +323,67 @@ func use_item(who, gear, id: String) -> String:
 	cue(&"field/cloth" if id in Inventory.SLOT_OF else &"weapon/swap",who.global_position,-2.0 if id in Inventory.SLOT_OF else -7.0)
 	return response
 
+func stopped(who) -> bool:
+	var order = main.map.patrol.checkpoint
+	return order.subject == who and order.is_active()
+
+## 검문 수납은 장비만 해제한다. 장전 완료 전에는 예비탄이 차감되지 않는다.
+func stow(who, gear: Inventory, held: Held) -> void:
+	if gear.weapon == "fist" or not main.map.patrol.checkpoint.accepts_stow(who):
+		return
+	guns.reloads.erase(who)
+	gear.equip("fist")
+	if who == hero:
+		sync_gear()
+	else:
+		held.equip(gear.weapon)
+		who.held_weapon = gear.weapon
+	cue(&"weapon/swap", who.global_position, -6.0)
+
 func key(code: Key) -> bool:
+	if hero.driving and code not in [KEY_E,KEY_M,KEY_F9,KEY_F10,KEY_F11]:
+		return true
+	if hero.health.is_alive() and stopped(hero):
+		if code == KEY_E:
+			if main.map.patrol.checkpoint.accepts_stow(hero) and not (
+				queued_shot or queued_throw or main.fight.queued or main.fight.punch.busy()
+			):
+				if shared.client():
+					main.room.action("stow")
+				else:
+					stow(hero, main.building.district.kit, hand)
+			return true
+		if code == KEY_R and hero.held_weapon != "fist":
+			return true
+		if code in [KEY_I, KEY_M, KEY_F, KEY_F5, KEY_F11, KEY_1, KEY_2, KEY_3]:
+			return true
 	if panel.active():
 		return true
 	if code == KEY_F11 and main._practice.is_empty():
-		panel.open_lan(shared.status(),main.room.online())
+		panel.open_lan(shared.status(),main.room.online(),main.room.local_addresses())
 		return true
 	if main.room.online() and code in [KEY_F6,KEY_F8,KEY_L]:
 		return true
 	if shared.client() and not hero.health.is_alive():
 		if code == KEY_R:
 			main.room.action("respawn")
+		elif code in [KEY_1,KEY_2,KEY_3]:
+			main.room.action("respawn_%d"%(code-KEY_1))
 		return true
 	if not hero.health.is_alive():
 		return false
+	if hero.faint>0:return true
+	if code==KEY_Y and not hero.incapacity() and shared.client():
+		main.room.action("family")
+		return true
+	if code in shared.care.ACTIONS and not main._busy_hands() and not main.fight.punch.busy():
+		var op:String=shared.care.ACTIONS[code]
+		if shared.client():main.room.action(op)
+		else:
+			main.building.begin_journey()
+			say(shared.care.act(shared,1,op))
+		return true
+	if hero.incapacity() or hero.passenger:return true
 	if code == KEY_F12:
 		main.fight.freeze_enabled = not main.fight.freeze_enabled
 		say("접촉 자세 유지 " + ("켬" if main.fight.freeze_enabled else "끔"))
@@ -260,13 +396,17 @@ func key(code: Key) -> bool:
 		return code in [KEY_H,KEY_R,KEY_I,KEY_F5,KEY_M]
 	var world = main.building.district
 	sync_gear()
-	if code == KEY_M and not main.map.patrol.checkpoint.is_active():
+	if code==KEY_F and container(hero).has("slot"):
+		if not shared.client(): main.building.begin_journey()
+		refresh_shelf(true)
+		return true
+	if code == KEY_M:
 		if not shared.client(): main.building.begin_journey()
 		open_map()
 		return true
-	if code in [KEY_I,KEY_F5] and not main.map.patrol.checkpoint.is_active():
+	if code in [KEY_I,KEY_F5]:
 		if code == KEY_I:
-			panel.open_bag(kit, world.life)
+			panel.open_bag(kit, world.life,hero,kitchen())
 		elif shared.client():
 			panel.open_council(shared.report,true)
 		else:
@@ -302,7 +442,7 @@ func key(code: Key) -> bool:
 				if team.visible and main.map.shove.request(hero,team):
 					main.map.shove_team = team
 					return true
-	if code == KEY_E and not main.map.patrol.checkpoint.is_active():
+	if code == KEY_E:
 		var source := nearby(hero)
 		if source.size() > 0:
 			main.building.begin_journey()
@@ -311,6 +451,8 @@ func key(code: Key) -> bool:
 	return false
 
 func fire() -> void:
+	if hero.incapacity() or hero.passenger:return
+	if hero.driving: return
 	if shared.client():
 		main.room.action("melee")
 		return
@@ -320,9 +462,36 @@ func fire() -> void:
 	else:
 		main.fight.queued = true
 
-## 같은 바닥의 물건만 보이게 하고, 다른 층과 벽을 통과한 회수를 막는다.
+## 방장 시야 밖에서도 참가자 주위의 가족에게 전투 판정을 적용한다.
+func show_relatives(delta:float)->void:
+	var kin=main.building.district.kinship
+	var nearby_people:Dictionary=shared.contacts
+	if not shared.client():
+		kin.tick(delta)
+		nearby_people=kin.positions(hero.position)
+		if main.room.hosting():
+			for peer in main.room.avatars.values():
+				if peer!=hero:nearby_people.merge(kin.positions(peer.position))
+	for id in contacts.keys():
+		if not nearby_people.has(id):
+			contacts[id].queue_free()
+			contacts.erase(id)
+	for id in nearby_people:
+		var state:Array=nearby_people[id]
+		if not contacts.has(id):
+			var person:=preload("res://src/neighborhood/relative.gd").new()
+			main.map.add_child(person)
+			person.settle(state[0],id)
+			contacts[id]=person
+		var actor=contacts[id]
+		actor.position=state[0]
+		actor.visible=hero.position.distance_squared_to(actor.position)<900 and Sight.is_clear(hero.get_world_3d().direct_space_state,hero.position+Vector3.UP*1.5,actor.position+Vector3.UP*1.2)
+		actor.sync_contact(state,delta)
+
 func refresh_parcels() -> void:
-	var bundles: Dictionary = main.building.district.bundles
+	var world=main.building.district
+	var bundles:Dictionary=world.bundles.duplicate()
+	bundles.merge(world.Remains.nearby(world.remains,hero.position))
 	for point: Vector3 in parcels.keys():
 		if not bundles.has(point):
 			parcels[point].queue_free()
@@ -337,6 +506,9 @@ func refresh_parcels() -> void:
 			for side in [-1,1]:
 				shop._box(parcel,Vector3(0.115*side,0.095,0),Vector3(0.04,0.195,0.32),"292f29")
 			shop._box(parcel,Vector3(0,0.19,0),Vector3(0.11,0.012,0.065),"d4ba80",true)
+			if world.remains.has(point):
+				shop._box(parcel,Vector3(0,.24,.05),Vector3(.48,.28,.29),"5a4231")
+				shop._box(parcel,Vector3(0,.4,.04),Vector3(.19,.065,.1),"b19261")
 			parcels[point] = parcel
 		var here: Vector3 = hero.global_position
 		parcels[point].visible = absf(here.y-point.y)<1.5 and here.distance_squared_to(point)<144 and Sight.is_clear(hero.get_world_3d().direct_space_state,here+Vector3.UP*1.35,point+Vector3.UP*0.22)
@@ -344,14 +516,20 @@ func refresh_parcels() -> void:
 
 func remaining(key_id: String) -> bool:
 	var caches: Dictionary = main.building.district.caches
-	return not caches.has(key_id) or not caches[key_id].get("bag",{}).is_empty()
+	return not caches.has(key_id) or not caches[key_id].get("bag",{}).is_empty() or not caches[key_id].get("supplies",{}).is_empty()
 
 func available(key:String) -> bool:
 	var d = main.building.district
 	return remaining(key) or d.clock >= d.restock.get(key, INF)
 
-func nearby(who) -> Dictionary:
+func nearby(who,storage:=false) -> Dictionary:
 	var at: Vector3 = who.global_position
+	var vehicle: Dictionary = fleet.nearby(who)
+	if not vehicle.is_empty(): return vehicle
+	var d=main.building.district
+	for pos:Vector3 in d.remains:
+		if at.distance_squared_to(pos)<2.25 and absf(at.y-pos.y)<.55 and Sight.is_clear(who.get_world_3d().direct_space_state,at+Vector3.UP,pos+Vector3.UP*.32):
+			return {"id":"remains","point":pos,"title":"유품 조사"}
 	var piles: Dictionary = main.building.district.bundles
 	var nearest := 1.35
 	var found := {}
@@ -363,25 +541,28 @@ func nearby(who) -> Dictionary:
 			found = {"id":"parcel","point":point,"title":label + (" 외  ·  줍기" if piles[point].size()>1 else "  ·  줍기")}
 	if not found.is_empty():
 		return found
-	if at.distance_to(START) < 1.28 and remaining("start"):
-		return {"id":"start","source":"start","title":"비상 공구함"}
+	if at.distance_to(START) < 1.28 and (storage or remaining("start")):
+		return {"id":"start","slot":0,"source":"start","title":"비상 공구함"}
 	var world = main.building.district
+	if at.x>=281:
+		var city_source := Region.nearby(at,world)
+		if not city_source.is_empty(): return city_source
 	if at.z > 16.0:
 		if at.x >= 39:
 			for i in borough.supplies.size():
 				var cache: Vector3 = borough.supplies[i]
 				if at.distance_squared_to(cache)>2.95: continue
 				var key := "east_%d"%i
-				if available(key) and Sight.is_clear(who.get_world_3d().direct_space_state,at+Vector3.UP,cache+Vector3.UP*0.68):
+				if (storage or available(key)) and Sight.is_clear(who.get_world_3d().direct_space_state,at+Vector3.UP,cache+Vector3.UP*0.68):
 					var kind := "city" if cache.z<62 else ("farm" if cache.z<108 else "peak")
-					return {"id":key,"source":kind,"title":"보급함 조사","east":i}
+					return {"id":key,"slot":0,"source":kind,"title":"보급함 조사","east":i}
 		var use: Dictionary = venues.nearby(at)
 		if use.get("id") == "door":
 			return use
 		if use.get("id") == "shelf":
 			var key := "room_%d" % use.index
-			if available(key):
-				return {"id":key,"site":use.index,"title":use.title,"source":"farm" if use.index in [6,7] else "flat"}
+			if storage or available(key):
+				return {"id":key,"slot":0,"site":use.index,"title":use.title,"source":"farm" if use.index in [6,7] else "flat"}
 	if at.distance_to(START) < 1.28 and not world.depot.is_empty():
 		return {"id":"depot","title":"동료의 보관품"}
 	if at.distance_to(RADIO) < 1.65 and at.z < 156.2 and not world.relay:
@@ -394,9 +575,9 @@ func nearby(who) -> Dictionary:
 		for i in land.supplies.size():
 			var p: Vector3 = land.supplies[i]
 			var key_id := "case_%d" % i
-			if at.distance_to(p) < 1.78 and remaining(key_id) and Sight.is_clear(who.get_world_3d().direct_space_state,at+Vector3.UP,p+Vector3.UP*0.6):
+			if at.distance_to(p) < 1.78 and (storage or remaining(key_id)) and Sight.is_clear(who.get_world_3d().direct_space_state,at+Vector3.UP,p+Vector3.UP*0.6):
 				var zone := "city" if p.z < 62 else ("farm" if p.z < 110 else "peak")
-				return {"id":key_id,"source":zone,"title":"보급 상자","index":i}
+				return {"id":key_id,"slot":0,"source":zone,"title":"보급 상자","index":i}
 	for person in shared.street():
 		if not person.trauma.dead() or not remaining(person.name):
 			continue
@@ -405,14 +586,51 @@ func nearby(who) -> Dictionary:
 			return {"id":String(person.name),"source":"guard" if person is Guard else "worker","title":"소지품 조사"}
 	return {}
 
-func collect(who,gear,life: Dictionary,source: Dictionary) -> String:
+func collect(who,gear,life: Dictionary,source: Dictionary,pick:String="all") -> String:
 	var world = main.building.district
 	var target: String = source.id
+	if target in ["drive","ride","park","trunk"]:
+		return fleet.interact(who,gear,life,source)
 	var effect: StringName = &"field/kit"
 	match target:
 		"door": effect = &"field/latch"
 		"relay": effect = &"field/tools"
 		"harvest","parcel","depot": effect = &"field/cloth"
+	if source.has("slot") and not source.has("code"):
+		if container(who)!=source:return ""
+		var first:bool=not world.caches.has(target) or (not remaining(target) and world.clock>=world.restock.get(target,INF))
+		var result:String
+		if pick.begins_with("put_"):
+			result=Region.deposit(world,gear,life,source,pick.trim_prefix("put_"))
+		else:result=Region.search(world,gear,life,source,pick)
+		if result.is_empty():return ""
+		if first and (source.has("site") or source.has("east")):
+			world.restock[target]=world.clock+480.0
+		cue(effect,who.position)
+		who.disturbance.emit(who.position,who.WALK_RADIUS)
+		return result+("   I  가방" if target=="start" and pick=="all" else "")
+	if source.has("code"):
+		# 방장에서 다시 거리와 지번을 확인해 중복 수색을 막는다.
+		if Region.nearby(who.global_position,world,pick.begins_with("put_"))!=source: return ""
+		if target=="town_door":
+			var pos := Region.door(source.code)
+			if world.city_doors.has(source.code):
+				for body in [hero]+main.room.avatars.values()+guns.people():
+					var d := (Vector2(body.position.x,body.position.z)-pos).abs()
+					if absf(body.position.y)<.75 and d.x<1.58 and d.y<.72: return "문 앞을 비워야 한다."
+				world.city_doors.erase(source.code)
+			else:
+				world.city_doors[source.code] = true
+			cities.changed()
+			cue(&"field/latch", Vector3(pos.x,1,pos.y))
+			who.disturbance.emit(who.position,who.WALK_RADIUS)
+			return ""
+		cities.changed()
+		cue(&"field/kit",who.position)
+		who.disturbance.emit(who.position,who.WALK_RADIUS)
+		if pick.begins_with("put_"):
+			return Region.deposit(world,gear,life,source,pick.trim_prefix("put_"))
+		return Region.search(world,gear,life,source,pick)
 	if target == "door":
 		var i:int = source.index
 		var door: Dictionary = venues.ENTRIES[i]
@@ -428,6 +646,8 @@ func collect(who,gear,life: Dictionary,source: Dictionary) -> String:
 	cue(effect,who.global_position)
 	who.disturbance.emit(who.global_position,who.WALK_RADIUS)
 	match source.id:
+		"remains":
+			return world.Remains.recover(world,source.point,gear,life) if nearby(who)==source else ""
 		"parcel":
 			if not world.bundles.has(source.point):
 				return ""
@@ -457,41 +677,11 @@ func collect(who,gear,life: Dictionary,source: Dictionary) -> String:
 	var preview := Inventory.new()
 	preview.loot(source.source,hash([world.roll.seed,source.id]))
 	var pile := preview.snapshot()
-	var label := ""
-	if source.has("site") or source.has("east"):
-		world.restock[target] = world.clock + 480.0
-		var site:int = source.get("site",-1)
-		var supply:String = ["food","water","bandage","food","parts","water","parts","food"][site] if site>=0 else ["food","water","bandage","parts"][source.east%4]
-		var amount := 2 if site in [0,2,3,6] else 1
-		life[supply] += amount
-		label = "%s +%d" % [panel.SUPPLIES[supply],amount]
-		if site>=0:
-			var bonus: String = ["pack","basic_shirt","basic_gloves","knife","belt","basic_pants","pipe","boots"][site]
-			pile.bag[bonus]=1
-		elif source.east%4==0:
-			pile.bag["556"]=8
-	if source.has("index"):
-		life.water += 1
-		life.food += 1
-		label = "식수 · 통조림"
-		match int(source.index):
-			0: pile.bag.merge({"pistol":1, "9mm":12},true)
-			1: pile.bag.merge({"belt":1, "knife":1},true)
-			2: pile.bag.merge({"pack":1},true)
-			3: pile.bag.merge({"uniform_jacket":1, "cargo_trousers":1},true)
-			4: pile.bag.merge({"boots":1,"basic_gloves":1},true)
-			5: pile.bag.merge({"carrier_vest":1, "pouches":1},true)
-			6: pile.bag.merge({"helmet":1,"grenade":1},true)
-			7: pile.bag.merge({"rifle":1,"556":18},true)
-			_: pile.bag.merge({"556":8,"9mm":6},true)
-		life.parts += 1
-		life.bandage += 1
-		label += " · 붕대 · 부품"
 	world.caches[source.id] = pile
 	if pile.bag.is_empty():
-		return label if label else "비어 있다."
+		return "비어 있다."
 	var loot: String = gear.recover(pile)
-	return loot + ("   I  가방" if source.id == "start" else "  ·  "+label if label else "")
+	return loot + ("   I  가방" if source.id == "start" else "")
 
 func advance(delta: float) -> void:
 	var world = main.building.district
@@ -500,14 +690,18 @@ func advance(delta: float) -> void:
 		for other in main.room.avatars.values():
 			if other != hero: actors.append(other.position)
 	borough.update(actors)
+	cities.update(actors,world)
+	fleet.update(actors,delta)
+	if not shared.client() and hero.health.is_alive():
+		Medicine.tick(hero,world.life,delta*shared.care.pace)
 	venues.apply(world.gates)
 	venues.update(hero.position)
 	if shared.client():
 		world.clock+=delta
 	weather.update(world.clock,world.roll.seed,hero.position,indoors(hero.position),delta)
-	if main.building.district.kit != kit:
+	if main.building.district.kit != kit or hero.held_weapon != kit.weapon:
 		sync_gear()
-	if not hero.health.is_alive():
+	if panel.active() and (not hero.health.is_alive() or stopped(hero)):
 		panel.close()
 	if queued_shot or queued_throw:
 		if not main._busy_hands() and not main.fight.punch.busy() and guns.ready_for(hero):
@@ -525,24 +719,36 @@ func advance(delta: float) -> void:
 	guns.advance(delta)
 	watch.update(main)
 	shared.tick(delta)
+	show_relatives(delta)
+	if panel.active() and panel._view=="lan":
+		if panel._linked != main.room.online():
+			panel.open_lan(shared.status(),main.room.online(),main.room.local_addresses())
+		elif panel._linked and Engine.get_physics_frames()%15==0:
+			panel.open_lan(shared.status(),true)
+	if panel.active() and panel._view=="shelf": refresh_shelf()
+	if panel.active() and panel._view=="bag":panel.refresh_food(kitchen())
 	refresh_parcels()
 	case.visible = remaining("start") or not main.building.district.depot.is_empty()
 	var zone: String = land.zone(hero.position) if hero.position.z > 16.6 else ""
-	if hero.position.x>41: zone=borough.zone(hero.position)
+	if hero.position.x>=281: zone=Region.street_name(hero.position)
+	elif hero.position.x>41: zone=borough.zone(hero.position)
 	var store:int = venues.inside(hero.position)
 	if store>=0: zone=venues.ENTRIES[store].name
 	if area != zone:
 		area = zone
 		say(area if area else "103동 주차장")
 	var lines := PackedStringArray()
-	if kit.weapon in Inventory.GUNS:
+	if hero.driving: lines.append(fleet.dashboard())
+	elif kit.weapon in Inventory.GUNS:
 		lines.append("%s    %02d  /  %02d" % [kit.LABELS[kit.weapon], kit.loaded[kit.weapon],kit.bag.get(kit.GUNS[kit.weapon].ammo,0)])
-	if kit.bag.has("grenade"):
+	if not hero.driving and kit.bag.has("grenade"):
 		lines.append("H  ◈  %d" % kit.bag.grenade)
 	if panel.active() and panel._view=="map":
 		if Engine.get_physics_frames()%20==0:
 			panel.situation.text=regional_report()
 			panel.atlas.claims=shared.flags if shared.client() else world.campaign.flags()
+			panel.atlas.intel=shared.map_data if shared.client() else world.campaign.intelligence(1)
+			if not shared.client():panel.refresh_orders(world.campaign.choices(1,territory(hero.position)))
 		panel.atlas.focus=hero.position
 		panel.atlas.bearing=hero.rotation.y
 		panel.atlas.queue_redraw()
@@ -558,9 +764,14 @@ func advance(delta: float) -> void:
 	meters.visible = not panel.active() and not meters.text.is_empty()
 
 func hint() -> String:
+	if hero.sleep_left>0:return "N   일어나기   ×%d"%shared.care.pace
+	if hero.faint>0:return "의식 회복 중"
+	if hero.carried_by or hero.passenger:return "V   내려놓기"
 	var source := nearby(hero)
 	if not source.is_empty():
-		return "E   "+source.title
+		return "E   "+source.title+("     F   선택" if source.has("slot") else "")
+	if hero.position.x>=281 and Region.nearby(hero.position,main.building.district,true).has("slot"):
+		return "F   보관"
 	for actor in guns.people():
 		if actor.trauma.down() and not actor.trauma.dead() and actor.global_position.distance_to(hero.global_position) < 2.1:
 			if main.fight.punch._nearest(hero, guns.people(), true) != null:

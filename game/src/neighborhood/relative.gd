@@ -164,6 +164,21 @@ func walk_home(world: District, alarm: bool, delta: float, base: Vector3, lane: 
 
 
 ## 구역 시각 없이 탁자 곁에서 기다린다. 겁이 나면 그 자리에서 몸을 낮춘다.
+## 외부 가족은 권역의 기록을 따른다. 모델의 자동 회복으로 기록을 덮어쓰지 않는다.
+func sync_contact(state:Array,delta:float)->void:
+	if state[1]<trauma.hp and trauma.hp<100.0 and not _fallen:
+		_model.flinch(Vector3.BACK,1.0)
+	trauma.hp=state[1]
+	trauma.remaining=state[2]
+	trauma.fall_direction=state[3]
+	if _fallen and not trauma.down():
+		_fallen=false
+		_model.stand_up()
+	fear=move_toward(fear,0.0,delta)
+	sheltering=fear>0
+	_animate_step(position,0.0,delta)
+
+
 func wait_at_table(delta: float) -> void:
 	_recover(delta)
 	sheltering = fear > 0.0

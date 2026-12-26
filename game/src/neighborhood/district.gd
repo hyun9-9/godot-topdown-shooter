@@ -1,6 +1,8 @@
 extends RefCounted
 ## 세계의 시간과 한 인물의 지식은 별도로 저장한다. 숫자는 103동 한 채에서 시험하는 값이다.
 
+const Region := preload("res://src/world/region.gd")
+const Medicine := preload("res://src/neighborhood/medicine.gd")
 const PERIOD := 180.0
 ## 침입 부대가 한 층을 수색하는 시간. 1층부터 옥상까지 90초라 다음 습격 전에 반드시 끝난다.
 const FLOOR_SECONDS := 15.0
@@ -67,11 +69,18 @@ var contested := false
 
 func act(owner:int, command:String, zone:int, stock:Dictionary) -> String:
 	var result := campaign.command(owner,command,zone,stock)
+	if campaign.ACTIONS.has(command) and zone>=0 and zone<campaign.zones.size():
+		journal.log_event(self,owner,campaign.ZONES[zone].name+" · "+campaign.ACTIONS[command]+"  "+result,command in ["found","absorb","claim","protect","free"])
 	if campaign.players[owner-1].org >= 0:
 		contested = true
 	return result
 
 var gates := [false,false,false,false,false,false,false,false]
+const Fleet := preload("res://src/world/fleet.gd")
+var cars := Fleet.initial()
+const Kin:=preload("res://src/neighborhood/kin.gd")
+var kinship:=Kin.new()
+var city_doors := {}
 var restock := {}
 var kit := Inventory.new()
 var factions := Factions.new()
@@ -80,6 +89,11 @@ var caches := {}
 ## 방에서 나간 인물의 물품은 시작 지점의 공용 공구함으로 보낸다.
 var depot := {}
 const MAX_BUNDLES := 96
+const Remains:=preload("res://src/neighborhood/remains.gd")
+var remains:={}
+var journal:=preload("res://src/net/room_history.gd").new()
+var pots:={}
+const Kitchen:=preload("res://src/neighborhood/kitchen.gd")
 var bundles := {}
 var harvest := [0.0, 0.0, 0.0]
 var relay := false
@@ -350,11 +364,21 @@ func note(message: String) -> void:
 		history.pop_front()
 
 
-func advance(seconds: float, outside: bool, running: bool, exposure := 1.0) -> float:
-	if life.dead:
-		return 0.0
-	var before := clock
-	clock += seconds
+## 방장이 사망 화면에 있어도 가족과 전황은 전진한다.
+func absent(seconds:float)->void:
+	if not life.dead:return
+	var before:=clock
+	clock+=seconds
+	while clock>=(attacks+1)*PERIOD:
+		_evacuate(before)
+		attacks+=1
+		factions.wave(self)
+		_assault(false)
+		arrivals.after_attack(self)
+	_evacuate(before)
+
+## 생존 상태는 공유하고 각 지역의 습격과 시계는 해당 세계가 관리한다.
+func needs(seconds: float, outside: bool, running: bool, exposure: float) -> float:
 	var rate := 1.6 if running else 1.0
 	var work := seconds * rate
 	var safe_seconds := minf((1.0 - life.hunger) * 520.0, (1.0 - life.thirst) * 360.0) / rate
@@ -365,7 +389,15 @@ func advance(seconds: float, outside: bool, running: bool, exposure := 1.0) -> f
 	life.thirst = minf(1.0, life.thirst + work / 360.0)
 	life.fatigue = minf(1.0, life.fatigue + work / 570.0)
 	life.warmth = move_toward(life.warmth, 0.0 if outside else 1.0, seconds / 180.0 * (exposure if outside else 1.0))
-	var loss := maxf(0.0, seconds - safe_seconds) * 0.7
+	return maxf(0.0, seconds - safe_seconds) * 0.7
+
+
+func advance(seconds: float, outside: bool, running: bool, exposure := 1.0) -> float:
+	if life.dead:
+		return 0.0
+	var before := clock
+	clock += seconds
+	var loss := needs(seconds,outside,running,exposure)
 	var bleeding_since: float = clock - seconds if life.bleeding else INF
 	while clock >= (attacks + 1) * PERIOD:
 		_evacuate(before)
@@ -451,6 +483,7 @@ func _evacuate(before: float) -> void:
 func _assault(outside: bool) -> float:
 	var strength := int(relations["방위대"] != "흡수") + int(relations["구청"] != "흡수")
 	var defence := campaign.wave()
+	kinship.advance(attacks,campaign.zones,campaign.players)
 	if contested:
 		strength += defence
 	if relay:
@@ -520,15 +553,15 @@ func _family_aid() -> bool:
 func snapshot() -> Dictionary:
 	var state := {
 		"version": SAVE_VERSION,
-		"roster": roster.records,
+		"roster": roster.records, "kinship":kinship.records,
 		"arrivals": arrivals.snapshot(),
 		"kit": kit.snapshot(),
 		"factions": factions.snapshot(),
 		"campaign": campaign.snapshot(), "contested": contested,
-		"gates": gates, "restock": restock,
+		"cars":cars, "city_doors":city_doors, "gates": gates, "restock": restock,
 		"caches": caches,
 		"depot": depot,
-		"bundles": bundles,
+		"bundles": bundles, "journal":journal.rows.duplicate(),"remains":remains,"pots":pots,
 		"harvest": harvest,
 		"relay": relay,
 		"rng_seed": roll.seed,
@@ -571,6 +604,14 @@ func restore(data: Dictionary) -> bool:
 		return false
 	for opened in doors:
 		if not opened is bool: return false
+	var vehicles: Variant = data.get("cars",Fleet.initial())
+	if not Fleet.valid(vehicles): return false
+	var new_doors:Variant = data.get("city_doors",{})
+	if not new_doors is Dictionary or new_doors.size()>Region.COUNT: return false
+	for key in new_doors:
+		if not key is int or Region.lookup(key).is_empty() or not new_doors[key] is bool or not new_doors[key]:
+			return false
+	if not Medicine.valid(data.life): return false
 	var timers: Variant = data.get("restock",{})
 	if not timers is Dictionary or timers.size()>512: return false
 	for key in timers:
@@ -580,19 +621,29 @@ func restore(data: Dictionary) -> bool:
 	if not equipment.restore(data.get("kit", {})) or not groups.restore(data.get("factions", {})):
 		return false
 	var piles: Variant = data.get("caches", {})
-	if not piles is Dictionary or piles.size() > 8192:
+	if not piles is Dictionary or piles.size() > Region.COUNT*4+1024:
 		return false
 	for key in piles:
 		if not key is String or not equipment._usable(piles[key]):
 			return false
+		var supplies:Variant = piles[key].get("supplies",{})
+		if not supplies is Dictionary: return false
+		if key.begins_with("city_"):
+			if not piles[key].has("bag") or supplies.size()+piles[key].bag.size()>Region.MAX_TYPES: return false
+			for count in piles[key].bag.values():
+				if count>Region.MAX_STACK: return false
+		for item in supplies:
+			if not Region.DISPLAY.has(item) or not supplies[item] is int or supplies[item]<1 or supplies[item]>Region.MAX_STACK:
+				return false
 	for body in data.bodies:
 		if not equipment._usable(body.get("kit", {})):
 			return false
+	if not Remains.valid(data.get("remains",{})):return false
 	var dropped: Variant = data.get("bundles", {})
 	if not dropped is Dictionary or dropped.size() > MAX_BUNDLES:
 		return false
 	for at in dropped:
-		if not at is Vector3 or not at.is_finite() or at.length() > 330:
+		if not at is Vector3 or not at.is_finite() or (at.length() > 330 and not Region.valid(at)):
 			return false
 		if not dropped[at] is Dictionary or dropped[at].is_empty() or not equipment._usable({"bag":dropped[at]}):
 			return false
@@ -608,12 +659,22 @@ func restore(data: Dictionary) -> bool:
 	for deadline in plots:
 		if not deadline is float or not is_finite(deadline) or deadline < 0.0:
 			return false
+	if not Kitchen.valid(data.get("pots",{})):return false
+	var families:=Kin.new()
+	if not families.restore(data.get("kinship",{})):return false
+	if not journal.restore(data.get("journal",[])):return false
+	kinship=families
+	pots=data.get("pots",{}).duplicate(true)
 	roster = survivors
 	campaign = regions
 	contested = data.get("contested",false)
 	gates = doors.duplicate()
+	cars = vehicles.duplicate(true)
+	for car in cars: car.p=Region.Geography.dry(car.p,2.3)
+	city_doors = new_doors.duplicate()
 	restock = timers.duplicate()
 	bundles = dropped.duplicate(true)
+	remains=data.get("remains",{}).duplicate(true)
 	depot = stores.duplicate()
 	harvest = plots.duplicate()
 	relay = data.get("relay",false)
@@ -693,7 +754,9 @@ func _usable(data: Dictionary) -> bool:
 		if body.level < 0 or body.level > ARCADE:
 			return false
 		var bounds := Vector2(19, 17) if body.level == 0 else Vector2(6.8, 4.4)
-		if body.level == 0 and body.pos.z >= 16.4:
+		if body.level == 0 and Region.valid(body.pos):
+			bounds = Region.DISTRICTS.end
+		elif body.level == 0 and body.pos.z >= 16.4:
 			bounds = Vector2(281 if body.pos.x>41 else 41, 158)
 		if body.level == ARCADE:
 			bounds = Vector2(13.5, 3.7)

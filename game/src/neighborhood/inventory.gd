@@ -25,6 +25,52 @@ const LABELS := {
 	"pouches": "탄입대",
 	"pack": "배낭",
 	"helmet": "방탄모",
+	"disinfectant": "소독약",
+	"painkiller": "진통제",
+	"splint": "부목",
+	"medkit": "구급상자",
+	# 백운시 생활품. 효과와 나오는 곳은 baegun/household.gd에 있다.
+	"cup_ramen": "컵라면",
+	"instant_rice": "즉석밥",
+	"tuna_can": "참치캔",
+	"seaweed": "도시락김",
+	"choco_pie": "초코파이",
+	"hardtack": "건빵",
+	"ration": "전투식량",
+	"misugaru": "미숫가루",
+	"barley_tea": "보리차",
+	"soy_milk": "두유",
+	"rehydration": "경구수액 분말",
+	"coffee_mix": "커피믹스",
+	"red_ginseng": "홍삼스틱",
+	"heat_pad": "핫팩",
+	"foil_blanket": "은박 보온포",
+	"thick_socks": "두꺼운 양말",
+	"butane": "부탄가스",
+	"wet_wipes": "물티슈",
+	"soap": "비누",
+	"alcohol_swab": "알코올솜",
+	"pain_patch": "파스",
+	"towel": "수건",
+	"batteries": "건전지",
+	"power_strip": "멀티탭",
+	"water_tablet": "정수알약",
+	"work_rag": "면행주",
+	"extension": "충전 케이블",
+	"scarf": "털목도리",
+	"wash_kit": "세면도구",
+	"peach": "황도 통조림",
+	"porridge": "단호박죽",
+	"dried_squid": "마른오징어",
+	"plum_juice": "매실 음료",
+	"gauze": "멸균 거즈",
+	"saline": "세척용 식염수",
+	"cold_pack": "냉찜질팩",
+	"surgical_tape": "의료용 반창고",
+	"field_stew": "전투식량 육개장",
+	"canteen": "예비 수통",
+	"field_dressing": "개인 압박붕대",
+	"field_wire": "야전 통신선",
 }
 ## 개당 무게(g). 정수로 계산해 한도 근처의 반올림 오차를 없앤다.
 const GRAMS := {
@@ -32,6 +78,28 @@ const GRAMS := {
 	"basic_shirt": 250, "basic_pants": 500, "basic_boots": 900, "basic_gloves": 100,
 	"uniform_jacket": 1100, "cargo_trousers": 700, "boots": 1200, "gloves": 150, "belt": 300,
 	"carrier_vest": 3500, "pouches": 500, "pack": 1500, "helmet": 1400,
+	"disinfectant": 250, "painkiller": 50, "splint": 400, "medkit": 900,
+	"cup_ramen": 110, "instant_rice": 210, "tuna_can": 150, "seaweed": 15, "choco_pie": 40, "hardtack": 90,
+	"ration": 500, "misugaru": 80, "barley_tea": 500, "soy_milk": 200, "rehydration": 20,
+	"coffee_mix": 12, "red_ginseng": 10, "heat_pad": 40, "foil_blanket": 60, "thick_socks": 80, "butane": 330,
+	"wet_wipes": 300, "soap": 100, "alcohol_swab": 40, "pain_patch": 30,
+	"towel": 150, "batteries": 100, "power_strip": 450, "water_tablet": 10,
+	"work_rag": 75,
+	"extension": 65,
+	"scarf": 170,
+	"wash_kit": 190,
+	"peach": 310,
+	"porridge": 280,
+	"dried_squid": 60,
+	"plum_juice": 250,
+	"gauze": 35,
+	"saline": 250,
+	"cold_pack": 155,
+	"surgical_tape": 40,
+	"field_stew": 380,
+	"canteen": 650,
+	"field_dressing": 100,
+	"field_wire": 340,
 }
 ## catalog.tres의 슬롯과 같다.
 const SLOT_OF := {
@@ -40,6 +108,8 @@ const SLOT_OF := {
 	"belt": "belt", "carrier_vest": "vest", "pouches": "pouches", "pack": "back", "helmet": "head",
 }
 const WEAPONS := ["pipe", "knife", "pistol", "rifle"]
+## 쓰면 없어지는 물건. 약을 써도 되는지는 medicine.gd가 먼저 판정한다.
+const CONSUMABLES := ["grenade", "disinfectant", "painkiller", "splint", "medkit"]
 const GUNS := {"pistol": {"ammo": "9mm", "mag": 15}, "rifle": {"ammo": "556", "mag": 30}}
 ## 기본 한도와, 착용했을 때만 늘어나는 한도(g).
 const BASE_LIMIT := 14000
@@ -50,26 +120,34 @@ const ARMOR := {
 	"boots": 0.03, "gloves": 0.02, "basic_gloves": 0.01,
 }
 ## [물건, 확률, 최소, 최대]. 총과 방탄 장비는 무장 인력이 있던 곳에서만 드물게 나온다.
+## 앞에서부터 차례로 난수를 뽑는다. 같은 시드의 기존 물건이 바뀌지 않게 새 물건은 각 표의 끝에 붙인다.
 const TABLES := {
 	"start": [["pipe", 1.0, 1, 1], ["gloves", 1.0, 1, 1], ["grenade", 1.0, 1, 1]],
 	"flat": [["basic_shirt", 0.28, 1, 1], ["basic_pants", 0.24, 1, 1], ["basic_boots", 0.19, 1, 1],
 		["knife", 0.18, 1, 1], ["basic_gloves", 0.2, 1, 1], ["belt", 0.1, 1, 1],
-		["pack", 0.05, 1, 1], ["9mm", 0.06, 2, 4]],
+		["pack", 0.05, 1, 1], ["9mm", 0.06, 2, 4],
+		["painkiller", 0.16, 1, 1], ["disinfectant", 0.14, 1, 1], ["medkit", 0.03, 1, 1]],
 	"store": [["pipe", 0.15, 1, 1], ["knife", 0.15, 1, 1], ["basic_gloves", 0.15, 1, 1],
-		["belt", 0.12, 1, 1], ["pack", 0.1, 1, 1]],
+		["belt", 0.12, 1, 1], ["pack", 0.1, 1, 1],
+		["disinfectant", 0.2, 1, 1], ["painkiller", 0.18, 1, 1], ["medkit", 0.04, 1, 1]],
 	"city": [["pistol", 0.06, 1, 1], ["9mm", 0.18, 3, 8], ["uniform_jacket", 0.07, 1, 1],
 		["cargo_trousers", 0.08, 1, 1], ["boots", 0.08, 1, 1], ["pouches", 0.04, 1, 1],
-		["helmet", 0.04, 1, 1]],
+		["helmet", 0.04, 1, 1],
+		["disinfectant", 0.14, 1, 1], ["painkiller", 0.12, 1, 1], ["medkit", 0.06, 1, 1]],
 	"farm": [["pipe", 0.35, 1, 1], ["knife", 0.25, 1, 1], ["gloves", 0.15, 1, 1],
-		["boots", 0.12, 1, 1], ["pack", 0.08, 1, 1], ["556", 0.05, 2, 5]],
+		["boots", 0.12, 1, 1], ["pack", 0.08, 1, 1], ["556", 0.05, 2, 5],
+		["splint", 0.16, 1, 1], ["disinfectant", 0.1, 1, 1]],
 	"peak": [["556", 0.35, 4, 10], ["9mm", 0.2, 3, 8], ["helmet", 0.15, 1, 1],
 		["pack", 0.12, 1, 1], ["carrier_vest", 0.1, 1, 1], ["pouches", 0.1, 1, 1],
-		["grenade", 0.08, 1, 1], ["rifle", 0.05, 1, 1]],
+		["grenade", 0.08, 1, 1], ["rifle", 0.05, 1, 1],
+		["splint", 0.16, 1, 1], ["painkiller", 0.16, 1, 1], ["medkit", 0.12, 1, 1]],
 	"guard": [["rifle", 1.0, 1, 1], ["556", 1.0, 8, 18], ["helmet", 0.35, 1, 1],
 		["uniform_jacket", 0.25, 1, 1], ["carrier_vest", 0.2, 1, 1], ["boots", 0.2, 1, 1],
-		["pouches", 0.15, 1, 1], ["grenade", 0.12, 1, 1]],
+		["pouches", 0.15, 1, 1], ["grenade", 0.12, 1, 1],
+		["painkiller", 0.2, 1, 1], ["splint", 0.1, 1, 1], ["medkit", 0.08, 1, 1]],
 	"worker": [["pipe", 0.4, 1, 1], ["gloves", 0.35, 1, 1], ["boots", 0.2, 1, 1],
-		["belt", 0.2, 1, 1], ["cargo_trousers", 0.15, 1, 1]],
+		["belt", 0.2, 1, 1], ["cargo_trousers", 0.15, 1, 1],
+		["splint", 0.14, 1, 1], ["disinfectant", 0.12, 1, 1]],
 }
 
 var bag: Dictionary = {}
@@ -113,8 +191,9 @@ func equip(id: String) -> String:
 	var next := _without(slot) if removing else worn.duplicate()
 	if not removing:
 		next[slot] = id
-	if _overloads(next, _grams()):
-		return "짐이 많아 벗을 수 없다."
+	var excess := _excess(next, _grams())
+	if excess > 0:
+		return "해제하려면 짐을 %s 줄이자." % mass_label(excess)
 	worn = next
 	return "%s %s" % [LABELS[id], "해제" if removing else "착용"]
 
@@ -127,8 +206,9 @@ func drop(id: String) -> String:
 		var slot: String = SLOT_OF.get(id, "")
 		if worn.get(slot, "") == id:
 			var next := _without(slot)
-			if _overloads(next, _grams() - GRAMS[id]):
-				return "짐을 먼저 줄이자."
+			var excess := _excess(next, _grams() - GRAMS[id])
+			if excess > 0:
+				return "다른 짐을 %s 먼저 내려놓자." % mass_label(excess)
 			worn = next
 		if weapon == id:
 			weapon = "fist"
@@ -167,9 +247,9 @@ func reload() -> String:
 	return "%s 장전  %d / %d" % [LABELS[weapon], loaded[weapon], bag.get(ammo, 0)]
 
 
-## 던져서 없어지는 물건만 쓴다. 총이나 옷이 장착된 채 사라지지 않게 한다.
+## 쓰면 없어지는 물건만 쓴다. 총이나 옷이 장착된 채 사라지지 않게 한다.
 func consume(id: String) -> bool:
-	if id != "grenade" or not bag.has(id):
+	if id not in CONSUMABLES or not bag.has(id):
 		return false
 	_add(id, -1)
 	return true
@@ -298,8 +378,21 @@ func _limit(outfit: Dictionary) -> int:
 
 
 ## 배낭을 채운 뒤 벗어서 한도를 넘기는 것을 막는다.
-func _overloads(outfit: Dictionary, grams: int) -> bool:
-	return _limit(outfit) < _limit(worn) and grams > _limit(outfit)
+func _excess(outfit: Dictionary, grams: int) -> int:
+	var limit := _limit(outfit)
+	return maxi(0, grams - limit) if limit < _limit(worn) else 0
+
+
+## 벗어도 소지품에 남는다. 조끼와 함께 풀리는 탄입대, 장전된 탄도 실제 판정과 같이 센다.
+func removal_excess(id: String) -> int:
+	var slot: String = SLOT_OF.get(id, "")
+	if worn.get(slot) != id:
+		return 0
+	return _excess(_without(slot), _grams())
+
+
+static func mass_label(grams: int) -> String:
+	return "%dg" % grams if grams < 1000 else String.num(grams / 1000.0, 3) + "kg"
 
 
 ## 형을 먼저 확인하고 값을 본다. 가방에 없는 물건을 장착하거나 장전한 저장본은 거부한다.

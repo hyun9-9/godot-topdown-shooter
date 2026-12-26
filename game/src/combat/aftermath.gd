@@ -60,11 +60,19 @@ static func valid(data: Variant, world) -> bool:
 					return false
 			elif injury.dead() == world.people[id - 1].alive:
 				return false
+		elif id is String and id in preload("res://src/world/road_watch.gd").CITY_POSTS:
+			if not preload("res://src/world/region.gd").valid(p): return false
 		elif id is String and id in preload("res://src/world/road_watch.gd").POSTS:
 			if p.x < -41 or p.x>281 or p.z<16 or p.z>158 or absf(p.y)>0.5:
 				return false
-		elif not id is String or id not in street or absf(p.x) > 19 or absf(p.z) > 24 or absf(p.y) > 0.5:
+		elif not id is String or id not in street:
 			return false
+		else:
+			# 남문에서 추격이 이어져도 같은 인물이므로 거리 이동 범위와 함께 확인한다.
+			var in_lot:=absf(p.x)<=19.1 and absf(p.z)<=24
+			var outside:=Rect2(-41,16,322,142).has_point(Vector2(p.x,p.z))
+			var shops:=Rect2(-26,-12,10,24).has_point(Vector2(p.x,p.z))
+			if not (in_lot or outside or shops) or absf(p.y)>.5:return false
 	return true
 
 

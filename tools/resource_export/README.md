@@ -7,6 +7,20 @@
 3. 채택한 파일과 필요한 의존 파일을 게임에 복사하고 게임의 `res://` 기준으로 참조를 연결한다. `.godot/` 캐시와 워크숍 사용자 데이터는 제외한다.
 4. 게임만 있는 새 복사본에서 가져오기, 시작 검사, 실제 적용 장면을 확인한다. 출처, 버전과 확인한 결과를 [게임 개발일지](../../game/개발일지.md)에 기록한다.
 
+## 백운시 Polyfork 모델
+
+[입력 목록](polyfork/catalog.json)의 파일과 [원본 폴더](polyfork/source/)를 함께 관리한다. 정류장은 한국어로 교체한 GLB를 입력으로 쓴다. 원본이나 변환기를 수정했을 때 첫 줄로 다시 만들고, 사본만 확인할 때는 두 번째 줄부터 실행한다. Godot 4.7.2에서 저장소 루트를 기준으로 실행한다.
+
+```sh
+godot --headless --path lab --script "$PWD/tools/resource_export/polyfork/build.gd"
+godot --headless --path lab --script "$PWD/tools/resource_export/polyfork/build.gd" -- --check
+godot --headless --path lab --script "$PWD/tools/resource_export/polyfork/test.gd"
+godot --headless --path game --script "$PWD/tools/resource_export/polyfork/test.gd"
+godot --path lab res://scenes/polyfork_preview.tscn
+```
+
+변환본과 `NOTICE.txt`는 두 프로젝트의 `assets/polyfork/`에 둔다. 변환기는 원본 해시, 양쪽 사본과 저작자 표시를 비교한다. 검사는 세부 부품을 포함한 삼각형 수, 재질, 정류장 텍스처와 바퀴를 확인한다. 미리보기에서는 **← →**로 선택하고 스페이스로 회전한다. 새 품목을 넣으면 목록과 검사, 미리보기를 함께 갱신한다. [본편 적용과 검수](../../docs/decisions/0034-baegun-polyfork.md)
+
 ## 103동 주차장
 
 [주차장 제작 파일](parking/)과 감귤 포스터를 수정한 다음 저장소 루트에서 아래 명령을 실행한다. Python 3 표준 라이브러리와 Godot 4.7.2가 필요하다. 첫 명령은 실험실의 `assets/parking/courtyard.scn`과 비교용 `layout.json`을 다시 만들고 게임으로 장면을 복사한다. 기존 실험실 장면을 복사만 하려면 `--sync`를 붙인다. `--check`는 두 장면의 바이트가 같은지 읽기만 한다.
@@ -100,11 +114,31 @@ godot --headless --path lab --script "$PWD/tools/resource_export/export_civilian
 godot --headless --path lab --fixed-fps 60 --script res://tests/body_fit_test.gd
 godot --headless --path game --fixed-fps 60 --script res://tests/appearance_test.gd
 godot --headless --path game --fixed-fps 60 --script res://tests/wardrobe_test.gd
+godot --headless --path game --fixed-fps 60 --script res://tests/posture_test.gd -- --motion
+godot --headless --path game --fixed-fps 60 --script res://tests/gait_test.gd
 ```
 
+- [자세 검사](../../game/tests/posture_test.gd)는 남녀 10개 체형에서 어깨와 무릎, 손가락, 양발 고정, 첫걸음과 인체·기본복·군복·조끼 조합의 겨드랑이 단면을 확인한다. `-- --motion`을 붙이면 기본 셔츠의 동작 310개 표본도 측정한다. [측정 기준과 비교 화면](../../docs/decisions/0035-civilian-posture.md)
 - `-- --check`는 파일을 쓰지 않는다. 복사 대상이 다르거나, 뼈대와 장비 정의 또는 미리 계산한 72세트가 원본과 어긋나면 실패한다. 개발 중에 실행하는 검사이며 실시간 파일 감시는 하지 않는다.
 - 새 옷은 실험실의 `clothing/<아이템>/item.json`과 남녀별 메시·마스크, 색상 텍스처와 아이콘을 준비한다. 게임의 착장 선택기 이름과 검사 수량을 갱신한다. 실험실에 등록하지 않은 게임 장비 폴더는 누락을 막기 위해 검사에서 알린다.
 - 실험실에서는 Base·Trooper 남녀의 F2, 게임에서는 F2·F3·F4와 Tab으로 확인한다. 소매와 장갑, 허리와 벨트, 무릎과 부츠를 확인한다.
+
+## 아이템 아이콘
+
+[그림 목록](../../docs/art/baegun-item-icons.png)과 [검사 범위](../../docs/decisions/0036-civilian-profile-and-icons.md)를 참고한다. 원화 코드는 `tools/item_icons/` 아래에 있다. 기존 의류 `thumb.res`와 별개로 [아이콘 순서](../../game/assets/items/icons.gd)의 각 칸에 같은 ID를 가진 그림을 배치한다. 한 칸의 원화 좌표는 128단위이며 PNG는 256px다. 새 아이템은 목록, 그림, 배치를 함께 추가한다.
+
+저장소 루트에서 실행한다. 원화 변경 시에는 Node.js, Inkscape와 Noto Sans CJK KR 글꼴을 사용한다. 일반 플레이에는 제작 도구가 필요 없다.
+
+```sh
+node tools/item_icons/build.mjs
+godot --headless --path game --import
+godot --headless --path lab --import
+node tools/item_icons/build.mjs --check
+godot --headless --path game --fixed-fps 60 --script res://tests/item_icons_test.gd
+godot --headless --path lab --fixed-fps 60 --script res://tests/outfit_test.gd
+```
+
+첫 명령은 본편과 실험실의 `assets/items/sheet.png`를 갱신하고 본편의 `icons.gd`를 실험실에 복사한다. `--check`는 Inkscape 없이 원화와 PNG 해시, 등록 ID, 양쪽 사본을 대조한다. 가져오기 설정은 두 프로젝트 모두 밉맵을 켜고 프로젝트별 UID를 유지한다.
 
 ## 소리
 

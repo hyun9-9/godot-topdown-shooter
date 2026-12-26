@@ -201,8 +201,11 @@ static func available_sets() -> Dictionary:
 	return sets
 
 
-## 파츠의 미리보기 그림. 없으면 null.
+## 공용 아이콘이 없는 실험용 파츠는 기존 미리보기를 쓴다.
 static func thumbnail(item: String) -> Texture2D:
+	const Icons := preload("res://assets/items/icons.gd")
+	if Icons.has_picture(item):
+		return Icons.picture(item)
 	var definition := read_item(item)
 	var path := CLOTHING_DIR + item + "/" + str(definition.get("thumbnail", ""))
 	return load(path) if definition.has("thumbnail") and ResourceLoader.exists(path) else null

@@ -1,0 +1,23 @@
+백운시 20 km × 20 km
+Fictional survival game map. Not for navigation.
+
+Roads, buildings, water and land cover
+© OpenStreetMap contributors
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+Source extract via Geofabrik South Korea, 2026-12-24T21:21:14Z.
+https://download.geofabrik.de/asia/south-korea.html
+
+The derived OSM databases in walk.bwg, drive.bwg, groves.bwf, entries.bwi, and the
+OSM-derived fields of city.json are made available under the Open Database
+License 1.0. See ../korea/NOTICE.txt for the source database used at runtime.
+The planning map and in-game overview are produced works. The game code
+and fictional names are independent of the OSM database.
+
+Elevation and shaded relief
+Mapzen Terrain Tiles, Terrarium, zoom 13. Includes NASA SRTM data.
+https://registry.opendata.aws/terrain-tiles/
+https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+Height samples are reprojected, smoothed and resampled to a 16 m grid.
+Tree placements, signs, entrances, building heights and widths of streets
+may be estimated or authored for the game.

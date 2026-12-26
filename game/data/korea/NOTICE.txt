@@ -1,0 +1,22 @@
+대한민국 도로·건물·지명·지표 데이터
+
+© OpenStreetMap contributors
+https://www.openstreetmap.org/copyright
+Open Database License 1.0
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Source extract from Geofabrik, 2026-12-24T21:21:14Z
+https://download.geofabrik.de/asia/south-korea.html
+
+The derived map database in this directory (kr, names and land shards,
+city points and cross-cell index) is distributed under the ODbL 1.0.
+The Godot game and its code are separate from this database.
+Building heights, road widths, roofs and facades may be approximations.
+This game map is not intended for navigation.
+
+National overview
+Statistics Korea 2018 via https://github.com/southkorea/southkorea-maps
+Mapzen Terrain Tiles via https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+OpenFreeMap https://openfreemap.org/
+© OpenMapTiles https://openmaptiles.org/
+© OpenStreetMap contributors https://www.openstreetmap.org/copyright

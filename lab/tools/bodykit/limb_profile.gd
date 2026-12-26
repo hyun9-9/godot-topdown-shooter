@@ -71,8 +71,52 @@ static func _refine(p: Vector3, sex: String, item: String) -> Vector3:
 	return p
 
 
-static func refine(arrays: Array, sex: String, item: String) -> void:
-	if item not in ["body", "basic_shirt", "basic_pants"]:
+# T자 자세의 오목한 겨드랑이만 다듬는다. 팔이 내려가면 소매의 아래쪽이 옆구리를 향한다.
+# 피부와 옷에 같은 연속 변형을 써서 봉제선, 바깥 어깨, 팔꿈치와 손목은 유지한다.
+static func _underarm(p: Vector3, sex: String) -> Vector3:
+	var x := absf(p.x)
+	if x < 0.07 or x > 0.405 or p.y < 0.865 or p.y > 1.16:
+		return p
+	var male := sex == "male"
+	var seam := smoothstep(0.157, 0.233, x)
+	var flank := smoothstep(0.075, 0.144, x) * (1.0 - seam)
+	flank *= smoothstep(0.865, 0.984, p.y) * (1.0 - smoothstep(1.048, 1.15, p.y))
+	var sleeve := seam * (1.0 - smoothstep(0.295, 0.405, x))
+	sleeve *= smoothstep(1.00, 1.065, p.y) * (1.0 - smoothstep(1.08, 1.155, p.y))
+	p.x -= signf(p.x) * flank * (0.012 if male else 0.006)
+	p.y += sleeve * (0.014 if male else 0.009)
+	return p
+
+
+# 군복은 몸통과 소매가 분리된 메시다. 어깨의 덮이는 부분은 남기고, 안쪽 주름의 깊이를 줄인다.
+static func _jacket(p: Vector3, sleeve: bool) -> Vector3:
+	var x := absf(p.x)
+	if sleeve:
+		var inside := 1.0 - smoothstep(1.07, 1.165, p.y)
+		inside *= 1.0 - smoothstep(0.25, 0.51, x)
+		p.y += (1.15 - p.y) * inside * 0.68
+	else:
+		var side := lerpf(0.10, 0.28, smoothstep(0.72, 0.98, p.y))
+		side *= 1.0 - smoothstep(1.12, 1.245, p.y)
+		p.x *= 1.0 - side * smoothstep(0.065, 0.225, x)
+	return p
+
+
+# 허리와 허벅지는 그대로 두고 골반 뒤의 튀어나온 부분을 완만하게 잇는다.
+# 피부와 바지가 같은 변형을 받도록 설계 자세의 높이와 깊이만 사용한다.
+static func _seat(p: Vector3, sex: String) -> Vector3:
+	var weight := smoothstep(0.51, 0.615, p.y) * (1.0 - smoothstep(0.705, 0.805, p.y))
+	var excess := maxf(0.0, -p.z - 0.069)
+	p.z += minf(excess, 0.082) * (0.37 if sex == "male" else 0.43) * weight
+	# 여성 원본의 뒷허리가 급하게 파여 셔츠 밑단이 들뜨는 부분을 잇는다.
+	if sex == "female":
+		var lumbar := smoothstep(0.79, 0.866, p.y) * (1.0 - smoothstep(0.885, 0.99, p.y))
+		p.z -= 0.016 * lumbar * smoothstep(0.0, 0.055, -p.z) * (1.0 - smoothstep(0.09, 0.17, absf(p.x)))
+	return p
+
+
+static func refine(arrays: Array, sex: String, item: String, names: Array = []) -> void:
+	if item not in ["body", "basic_shirt", "basic_pants", "uniform_jacket", "cargo_trousers"]:
 		return
 	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
@@ -81,7 +125,19 @@ static func refine(arrays: Array, sex: String, item: String) -> void:
 	var keys: Array[Vector3i] = []
 	var sums := {}
 	for i in points.size():
-		points[i] = _refine(points[i], sex, item)
+		if item == "uniform_jacket":
+			var sleeve := false
+			for j in 4:
+				if arrays[Mesh.ARRAY_WEIGHTS][4 * i + j] > 0.0 and "Arm" in names[arrays[Mesh.ARRAY_BONES][4 * i + j]]:
+					sleeve = true
+					break
+			points[i] = _jacket(points[i], sleeve)
+		elif item != "cargo_trousers":
+			points[i] = _refine(points[i], sex, item)
+			if item != "basic_pants":
+				points[i] = _underarm(points[i], sex)
+		if item in ["body", "basic_pants", "cargo_trousers", "basic_shirt"]:
+			points[i] = _seat(points[i], sex)
 		if item == "basic_shirt" and absf(original[i].x) > 0.525:
 			# 기존 소매의 들쭉날쭉한 접힘은 시보리 안쪽으로 넣는다.
 			var t := smoothstep(0.525, 0.586, absf(original[i].x))

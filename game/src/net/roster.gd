@@ -1,6 +1,8 @@
 extends RefCounted
 ## LAN 인물의 장비와 위치는 방장 저장에만 남긴다. 방 주소별 로컬 표식은 신뢰하는 LAN에서만 사용한다.
 const Inventory := preload("res://src/neighborhood/inventory.gd")
+const Region := preload("res://src/world/region.gd")
+const Medicine := preload("res://src/neighborhood/medicine.gd")
 const LIMIT := 96
 var records := {}
 
@@ -62,12 +64,15 @@ func restore(value: Variant) -> bool:
 		if not p.origin is int or p.origin < 0 or p.origin > 2 or not p.owner is int or p.owner < 2 or p.owner > LIMIT+1 or used.has(p.owner):
 			return false
 		used[p.owner]=true
-		if not p.at is Vector3 or not p.at.is_finite() or p.at.x < -42 or p.at.x>282 or p.at.z < -24 or p.at.z > 159 or absf(p.at.y)>18:
+		if not p.at is Vector3 or not p.at.is_finite() or absf(p.at.y)>18:
+			return false
+		if not Region.valid(p.at) and (p.at.x < -42 or p.at.x>282 or p.at.z < -24 or p.at.z > 159):
 			return false
 		if not p.yaw is float or not is_finite(p.yaw) or not p.hp is float or not (p.hp>0 and p.hp<=100) or not p.exhausted is bool:
 			return false
 		if not validator._usable(p.kit) or not p.life is Dictionary or not p.life.get("bleeding") is bool:
 			return false
+		if not Medicine.valid(p.life): return false
 		for name in ["food","water","bandage","parts"]:
 			if not p.life.get(name) is int or p.life[name] < 0 or p.life[name]>100000:
 				return false

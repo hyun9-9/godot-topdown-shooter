@@ -30,7 +30,8 @@ func _bag() -> Dictionary:
 func _test_growth() -> void:
 	var game := Campaign.new()
 	var bag := _bag()
-	_check(Campaign.ACTIONS.size() <= 9, "at most nine actions")
+	for zone in game.zones.size():
+		_check(game.choices(1,zone).size() <= 9, "at most nine visible actions")
 	game.register(1, 0)
 	var before := game.snapshot()
 	for action: String in Campaign.ACTIONS:

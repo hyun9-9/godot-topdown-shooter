@@ -94,7 +94,7 @@ func run():
 	game=current_scene
 	room=game.room
 	house=game.building
-	house.save_path="user://lan_pair.save"
+	house.save_path="user://lan_pair_%d.save"%OS.get_process_id()
 	var panel = game.field.panel
 	panel.port=30746
 	panel.keep_survivor=false
@@ -122,11 +122,14 @@ func run():
 				game.field.key(KEY_E)
 				verify(house.district.kit.bag.get("gloves")==1 and not guest.kit.bag.has("gloves"),"guest to host handover")
 			await ticks(40)
+			var started:=Time.get_ticks_msec()
 			room.mark_combat(1.0)
 			verify(not room.leave() and room.online(),"leave blocked")
 			game._notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
 			verify(room.online() and not auto_accept_quit,"window close blocked")
-			await create_timer(1.1).timeout
+			# 전투 잠금은 실제 시간으로 잰다. 피격됐다면 마지막 피격부터 다시 센다.
+			verify(await until(func():return not room.in_combat(1),10),"combat ended")
+			verify(Time.get_ticks_msec()-started>=1000,"full combat lock")
 			verify(room.leave() and auto_accept_quit,"host ends")
 			verify(house.district.depot.get("pipe")==1,"equipment returned")
 			verify(FileAccess.file_exists(house.save_path) and house.read_slot() and house.district.depot.get("pipe")==1,"host saved including guest bag")

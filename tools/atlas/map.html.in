@@ -1,0 +1,109 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>103동 · 동부 탐사 지도</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e1e23;color:#ecf2e6;font:15px/1.55 system-ui,'Noto Sans CJK KR',sans-serif}main{max-width:1640px;margin:auto;padding:clamp(12px,2vw,32px)}header,.row{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}h1,h2,p{margin:0}h1{font-size:clamp(23px,3vw,36px);letter-spacing:-1.5px}small{color:#83e3c7;font-size:13px;font-weight:700;letter-spacing:1.3px}p{color:#b6cbc9}b{color:#ffcb85}button,select,input{font:inherit;color:#ecf2e6;background:#162e33;border:1px solid #39605a;border-radius:6px;padding:8px 12px;cursor:pointer}input{max-width:112px;cursor:text}button:hover,button.on,select:hover{background:#274843;border-color:#75ceba}button.on{color:#90ffe1}nav{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0}nav button{flex:1;white-space:nowrap}section{display:grid;gap:18px;grid-template-columns:1fr 268px}aside{border-top:1px solid #42625b;padding-top:14px}aside p{margin:4px 0 14px}aside h2{font-size:22px}figure{margin:0;min-width:0}#map{display:block;border-radius:9px;background:#172e30;outline:1px solid #33504c;width:100%;height:auto;max-height:76vh}#list{display:grid;grid-template-columns:1fr;gap:4px;margin:10px 0 15px}#list button{display:flex;align-items:center;justify-content:space-between;text-align:left;padding:6px 10px;font-size:14px}i{display:inline-block;height:12px;width:12px;border-radius:2px;margin-right:8px}em{font-style:normal;font-variant-numeric:tabular-nums;color:#b8cfc6}svg text{pointer-events:none;text-anchor:middle;dominant-baseline:middle;fill:#f2f4e7}g[data-c],g[data-l]{cursor:pointer}g[data-c]:hover>rect:first-child,g[data-l]:hover>rect:first-child{stroke:#fff;stroke-width:2}svg .s{fill:#13232a;font-weight:800}article{padding:14px 0;min-height:55px;color:#b7d1cc}article strong{font-size:18px;color:#f2f4e7}#read{margin:12px 0;padding:12px;background:#213b3b;border-radius:6px;line-height:1.85}#read:empty{display:none}#read p{margin:4px 0}#search{display:flex;gap:6px;margin-top:10px}#search input{min-width:0;flex:1}#map text{user-select:none}
+@media(max-width:960px){section{grid-template-columns:1fr}#list{grid-template-columns:1fr 1fr}main{padding:14px}nav{gap:4px}nav button{padding:7px 9px;font-size:14px}#map{max-height:none}header p{font-size:13px}}
+</style>
+<main><header><div><small>103동　/　동부 탐사 지도</small><h1 id="name">동부 10개 도시</h1></div><p id="facts"></p></header>
+<nav id="nav"></nav>
+<section><figure><svg id="map" viewBox="0 0 1100 610" aria-label="도시와 건물 배치도"></svg>
+<article id="foot"></article></figure>
+<aside><div class="row"><h2 id="heading">건물 찾기</h2><button id="reset">필터 해제</button></div><button id="high" aria-pressed="false">2층 있는 건물만</button><div id="read" aria-live="polite"></div><div id="list"></div>
+<form id="search"><input id="addr" aria-label="도시 내 건물 번호" type="number" min="1" max="400" required placeholder="건물 번호"><button>위치 보기</button></form>
+<p id="guide"></p></aside></section></main>
+<script>
+const data=ATLAS_DATA;
+const $=s=>document.getElementById(s),towns=[...data.cities,...data.villages],names=data.kinds,palette=['#90a9bc','#97dc87','#f39093','#fb6c62','#a995ed','#c6b1fd','#efb94f','#74cdcb','#ffbf99','#cbb78b'],letter='주식약의차철치옷밥창',spots=['옷장 · 찬장','계산대 · 상품 진열대','약장 · 조제대','응급 보관함 · 처치대','공구함 · 부품 선반','철재 보관함 · 작업대','무기함 · 장비함','옷걸이 · 재고함','식자재 선반 · 냉장고','화물 상자 · 보급 선반'],stock=['옷 · 칼','가방 · 장갑','소독약 · 진통제','구급상자 · 부목 · 소독약','장갑 · 파이프 · 부츠','파이프 · 벨트 · 장갑','권총 · 탄약 · 헬멧','바지 · 재킷 · 가방 · 신발','칼 · 장갑','탄약 · 파우치 · 방탄복'];
+let city=-1,filter=-1,chosen=0,high=false;
+const rect=(x,y,w,h,c,r=0)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+c+'" rx="'+r+'"/>',label=(x,y,t,n=14,k='')=>'<text x="'+x+'" y="'+y+'" font-size="'+n+'" class="'+k+'">'+t+'</text>',fmt=n=>n.toLocaleString('ko-KR'),id=n=>String(n).padStart(3,'0');
+function render(){
+ const t=towns[city],all=(t?t.lots:towns.flatMap(c=>c.lots)).filter(a=>!high||a[4]),p=filter<0?'건물':names[filter],shown=all.filter(a=>a[2]===filter||filter<0),count=shown.length;
+ $('high').className=high?'on':'';
+ $('high').setAttribute('aria-pressed',String(high));
+ $('nav').innerHTML=['전체',...towns.map(t=>t.name)].map((n,i)=>'<button class="'+(city===i-1?'on':'')+'" data-c="'+(i-1)+'">'+n+'</button>').join('');
+ $('facts').textContent=p+' '+fmt(count)+'동　 /　수색 '+fmt(2*count+2*shown.filter(a=>a[4]).length)+'곳　 /　'+(t?(t.line?'남부 마을':'도심 480 × 480 m'):'4,096 × 3,472 m');
+ $('name').textContent=t?t.name+'　'+t.title+' · '+t.style:'도시 10곳과 남부 마을 15곳';
+ $('list').innerHTML=names.map((n,i)=>'<button data-k="'+i+'" class="'+(i===filter?'on':'')+'"><span><i style="background:'+palette[i]+'"></i>'+n+'</span><em>'+all.filter(v=>v[2]===i).length+'동</em></button>').join('');
+ $('read').innerHTML=filter<0?'':'<b>'+names[filter]+'</b><br>'+spots[filter]+'<p>'+stock[filter]+'</p>';
+ $('search').style.display=t?'flex':'none';
+ $('guide').textContent=t?'검은 길은 차도, 녹색 길은 보행 골목이야. 흰 선은 현관이고 작은 점은 2층이 있다는 뜻이야. 가구 앞에서 E로 한꺼번에 챙기거나 F로 골라 담고 보관할 수 있어.':'도시를 선택하면 블록과 출입구가 보여. 건물 유형을 고르면 해당 건물만 강조돼.';
+ let s='';
+ if(!t){
+  $('map').setAttribute('viewBox','0 0 1140 1000');
+  const x=m=>43+.24*m,y=m=>100+.24*m;
+  for(let j=0;j<23;j++)s+=rect(x(j*200),25,.6,912,'#25423f');
+  for(let j=0;j<18;j++)s+=rect(22,y(j*200),1096,.6,'#25423f');
+  const poly=(path,color,w)=>'<polyline fill="none" stroke="'+color+'" stroke-width="'+w+'" points="'+path.map(([u,v])=>x(u)+','+y(v)).join(' ')+'"/>';
+  s+=poly(data.river,'#619692',13)+poly(data.river,'#2d7795',10)+poly(data.route,'#d6ae73',1.6);
+  for(let z of [42,450,1314])s+=rect(x(281),y(z)-1,x(4377)-x(281),2,'#ebbb71');
+  for(let c of towns.slice(0,5))s+=rect(x(c.x)-1,y(42),2,827,'#ebbb71');
+  s+=rect(x(-40),y(16),77,35,'#33685c',3)+label(73,121,'103동',16)+label(1104,30,'↑ N')+rect(35,965,84,2,'#dbeae1')+label(77,984,'350 m',13);
+  for(let i=0;i<5;i++){
+   const c=towns[i],b=y(data.river.find(([u])=>u===c.x)[1]),a=x(c.x);
+   s+=rect(a-2,b-9,4,18,'#ffe1a4')+rect(a+5,b-11,74,22,'#10262d',3)+label(a+42,b,data.bridges[i],13);
+  }
+  for(const path of data.trails)s+=poly(path,'#b48e57',2);
+  towns.forEach((c,i)=>{
+   if(c.line){
+    const a=x(c.x),b=y(c.y);
+    s+='<g data-c="'+i+'">';
+    for(let [u,v,k,n,up] of c.lots)s+=rect(x(u)-2,y(v)-2,4,4,(filter<0||filter===k)&&(!high||up)?palette[k]:'#304343');
+    s+=rect(a-65,b+12,130,30,'#193031',5)+label(a,b+27,c.name,16)+'</g>';
+    return;
+   }
+   let u=x(c.x),v=y(c.y),m=0;
+   s+='<g data-c="'+i+'">'+rect(u-59,v-59,118,118,'#293f44',3);
+   for(let [a,b,k,n,up] of c.lots){let match=(k===filter||filter<0)&&(!high||up);m+=+match;s+=rect(x(a)-1.75,y(b)-1.5,3.5,3,match?palette[k]:'#385154')}
+   let top=i<5?26:v+70;
+   s+=rect(u-60,v-1,120,2,'#e4ba72')+rect(u-1,v-60,2,120,'#e4ba72')+rect(u-80,top,160,59,'#11262b',4)+label(u,top+17,c.name+'  '+m+'동',17)+label(u,top+42,c.title,13)+'</g>';
+  });
+  $('foot').innerHTML='<strong>103동에서 동부로</strong>　동쪽 큰길을 따라가다가 원하는 도시의 교차로에서 남쪽으로 내려가. 남쪽 도시는 솔내강 다리를 건너서 가. 강 북쪽으로는 다리 다섯 개를 잇는 강변도로가 있어.';
+ }else{
+  $('map').setAttribute('viewBox','0 0 1040 1040');
+  const ratio=t.line?1.17:2,x=m=>520+ratio*(m-t.x),y=m=>520+ratio*(m-t.y);
+  s=rect(32,32,976,976,'#284342',6);
+  if(t.line){
+   s+='<polyline points="'+t.line.map(([u,v])=>x(u)+','+y(v)).join(' ')+'" fill="none" stroke="#0a1e27" stroke-width="11"/>'+rect(514,32,12,976,'#0a1e27')+rect(519,32,2,976,'#f8bb68')+label(520,17,'↑ '+towns[city%5+5].name,16);
+  }else{
+  for(let j=-5;j<=5;j++){
+   let a=j*96+520;
+   s+=rect(a-3,32,6,976,'#679570')+rect(32,a-3,976,6,'#679570');
+  }
+  for(let [i,j,vertical] of t.roads){
+   let u=520+96*i,v=520+96*j,w=(vertical?!i:!j)?18:12;
+   s+=rect(u-w/2,v-w/2,vertical?w:96+w,vertical?96+w:w,'#101f29');
+  }
+  s+=rect(519,32,2,976,'#f8bb68')+rect(32,519,976,2,'#f8bb68')+label(523,17,'↑ 북쪽 간선도로',17)+label(91,1024,'한 블록 48 m',16);
+  }
+  for(let [a,b,k,n,up] of t.lots){
+   let u=x(a),v=y(b),hit=n===chosen,ok=hit||((filter<0||filter===k)&&(!high||up)),side=(n-1)%(t.line?2:4)<(t.line?1:2)?-1:1;
+   s+='<g data-l="'+n+'"><title>'+names[k]+' '+id(n)+'</title>'+rect(u-14,v-12,28,24,ok?palette[k]:'#3d5352',2);
+   if(ok)s+=label(u,v+1,letter[k],14,'s')+rect(u-4,v+side*14-1,8,2.5,'#fff');
+   if(ok&&up)s+=rect(u+8,v-11,5,5,'#0b2323',2);
+   if(hit)s+='<circle cx="'+u+'" cy="'+v+'" r="21" fill="none" stroke="#fff6ad" stroke-width="4"/>';
+   s+='</g>';
+  }
+  const lot=t.lots.find(v=>v[3]===chosen);
+  let detail='';
+  if(lot){
+   let [a,b,k,n,up]=lot,side=(n-1)%(t.line?2:4)<(t.line?1:2)?-1:1;
+   detail='<b>'+t.name+' '+names[k]+' '+id(n)+'</b><br>현관　X '+a+'　Z '+Math.round(b+side*6)+'　'+(side<0?'북향':'남향')+'<p>1층　'+spots[k]+'<br>'+stock[k]+'</p>'+(up?'<p>2층　'+data.loft[k].join(' · ')+'</p>':'');
+  }else if(chosen)detail='해당 지번은 빈터야.';
+  if(detail)$('read').innerHTML=detail;
+  $('foot').innerHTML=(detail||'<strong>'+t.name+' 중심</strong>　X '+t.x+'　Z '+t.y)+'<br>동부 출발 차량에서 도심까지 도로를 따라 약 '+((t.x-51+t.y-42)/1000).toFixed(2)+' km'+(t.line?'　·　북쪽 연결 도시　'+towns[city%5+5].name:'　·　차량은 중앙 교차로에서 서쪽으로 25 m');
+ }
+ $('map').innerHTML=s;
+}
+document.addEventListener('click',e=>{
+ const a=e.target.closest('[data-c],[data-k],[data-l]');
+ if(!a)return;
+ if('c' in a.dataset){city=+a.dataset.c;chosen=0}
+ if('l' in a.dataset)chosen=+a.dataset.l;
+ if('k' in a.dataset){const k=+a.dataset.k;filter=filter===k?-1:k;chosen=0}
+ render();
+});
+$('high').onclick=()=>{high=!high;chosen=0;render()};
+$('reset').onclick=()=>{filter=-1;high=false;chosen=0;render()};
+$('search').onsubmit=e=>{e.preventDefault();chosen=+$('addr').value;render()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){city=-1;chosen=0;render()}});
+render();
+</script></html>

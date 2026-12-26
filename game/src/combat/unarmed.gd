@@ -121,9 +121,13 @@ func _nearest(who: Character, people: Array[Node3D], low: bool) -> Node3D:
 		var person: Node3D = entry
 		if person.is_queued_for_deletion() or not person.is_inside_tree():
 			continue
-		var trauma: Variant = person.get(&"trauma")
-		if trauma == null or trauma.dead() or trauma.down() != low:
-			continue
+		if person is Character:
+			if person == who or low or person.driving or person.carried_by or not person.health.is_alive() or person.health.safe:
+				continue
+		else:
+			var trauma: Variant = person.get(&"trauma")
+			if trauma == null or trauma.dead() or trauma.down() != low:
+				continue
 		var center := _point(who, person)
 		var offset := center - who.global_position
 		var distance := _distance(who, person)
@@ -144,7 +148,7 @@ func _nearest(who: Character, people: Array[Node3D], low: bool) -> Node3D:
 ## 누워 있으면 발끝만 겨누지 않아도 된다. 내려칠 손과 가장 가까운 몸통 구간을 고른다.
 func _point(who: Node3D, person: Node3D) -> Vector3:
 	var base := person.global_position
-	if not person.trauma.down():
+	if person is Character or not person.trauma.down():
 		return base
 	var way: Vector3 = person.global_basis * person.trauma.fall_direction
 	var hand := who.global_position - who.global_basis.z * 0.48

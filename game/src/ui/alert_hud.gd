@@ -65,8 +65,9 @@ func show_threats(now: Array[Dictionary], phase := Checkpoint.Phase.IDLE, progre
 	_show(now, "")
 
 
-func show_down(persistent := false) -> void:
+func show_down(persistent := false,guest:=false) -> void:
 	_hint.text = "새 주민    R  1층     2  2층     5  5층" if persistent else "R  다시 시도"
+	if guest:_hint.text="R  원래 출신 · 주차장      1  시민 · 해솔      2  군인 · 백운      3  정치 · 남천"
 	_show([], "쓰러짐")
 
 
@@ -81,7 +82,7 @@ func _show(now: Array[Dictionary], title: String) -> void:
 
 
 func _has_order() -> bool:
-	return _phase in [Checkpoint.Phase.STOP, Checkpoint.Phase.INSPECT] or _pass_left > 0.0
+	return _phase in [Checkpoint.Phase.DISARM, Checkpoint.Phase.STOP, Checkpoint.Phase.INSPECT] or _pass_left > 0.0
 
 
 func _process(delta: float) -> void:
@@ -134,6 +135,12 @@ func _draw_order(middle: Vector2, unit: float) -> void:
 	if _phase == Checkpoint.Phase.CLEARED:
 		tint = Color("85f0ca")
 		_marks.draw_polyline(PackedVector2Array([Vector2(-8, 0), Vector2(-2, 6), Vector2(9, -6)]), tint, 3.0, true)
+	elif _phase == Checkpoint.Phase.DISARM:
+		_marks.draw_line(Vector2(0, -10), Vector2(0, 3), tint, 2.5, true)
+		_marks.draw_polyline(PackedVector2Array([Vector2(-5, -2), Vector2(0, 3), Vector2(5, -2)]), tint, 2.5, true)
+		_marks.draw_polyline(PackedVector2Array([
+			Vector2(-8, 3), Vector2(-8, 8), Vector2(8, 8), Vector2(8, 3)
+		]), tint, 2.5, true)
 	elif _phase == Checkpoint.Phase.INSPECT:
 		tint = WHITE
 		_marks.draw_circle(Vector2(-2, -2), 6.0, WHITE, false, 2.3, true)

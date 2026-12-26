@@ -269,6 +269,9 @@ func _near() -> String:
 
 
 func _act() -> void:
+	if _selected=="sleep" and main.room.hosting():
+		_say(main.field.shared.care.act(main.field.shared,1,"rest"))
+		return
 	if at_gate():
 		toggle_gate()
 	else:
@@ -409,7 +412,8 @@ func show_floor(target: int, at: Vector3) -> void:
 		level = 1
 		landing = floors[0]
 		_transition = 0
-		resident.position = at
+		resident.position = District.Region.safe_spawn(at)
+		main.field.cities.update([resident.position],district)
 		resident.velocity = Vector3.ZERO
 		resident.reset_physics_interpolation()
 		camera.snap()
@@ -473,6 +477,9 @@ func begin_journey() -> void:
 
 
 func step(delta: float) -> void:
+	if district.life.dead and main.room.hosting():
+		district.absent(delta*main.field.shared.care.pace)
+		_sync_family(delta)
 	if not inside:
 		_sync_condition()
 	var at := resident.position
@@ -494,9 +501,9 @@ func step(delta: float) -> void:
 			_leave()
 		if inside:
 			_climb()
-			super._physics_process(delta)
+			super._physics_process(delta*main.field.shared.care.pace)
 		elif entered:
-			_outside(delta)
+			_outside(delta*main.field.shared.care.pace)
 			_sync_family(delta)
 			sweep.follow(district, level, landing)
 		elif district.life.bleeding:
@@ -568,6 +575,7 @@ func _outside(delta: float) -> void:
 
 
 func _died(_way: Vector3) -> void:
+	main.map.patrol.checkpoint.forget(resident)
 	resident.bleeding = false
 	if main.field.shared.client():
 		return
@@ -604,6 +612,7 @@ func _apply_slot() -> void:
 	super()
 	Aftermath.restore(self, state)
 	main.field.guns.clear()
+	main.field.cities.changed()
 	main.field.sync_gear()
 
 
@@ -614,6 +623,10 @@ func _save_location() -> Dictionary:
 
 
 func _save() -> void:
+	save_ok=false
+	if resident.driving or not main.field.fleet.drivers.is_empty():
+		_say("차량에서 내린 뒤 저장하자.")
+		return
 	if inside and (_on_stairs() or absf(_local().y) > 0.1):
 		_say("계단을 벗어나 저장하자.")
 		return
@@ -630,7 +643,7 @@ func _save() -> void:
 func handle(event: InputEventKey, code: Key) -> bool:
 	if not entered:
 		# 첫 진입 전에는 붕대만 받고 나머지 키는 본편 조작에 그대로 넘긴다.
-		if code != KEY_3 or not resident.health.is_alive() or main.map.patrol.checkpoint.is_active():
+		if code != KEY_3 or not resident.health.is_alive() or main.field.stopped(resident):
 			return false
 		_combat.announce(_use("bandage"))
 		return true
@@ -640,7 +653,7 @@ func handle(event: InputEventKey, code: Key) -> bool:
 	if code in [KEY_F6, KEY_F8, KEY_R]:
 		return true
 	if inside:
-		if code == KEY_E and main.map.patrol.checkpoint.is_active():
+		if code == KEY_E and main.field.stopped(resident):
 			return true
 		if code == KEY_SPACE and sweep.patrol == null:
 			return false
@@ -660,7 +673,7 @@ func handle(event: InputEventKey, code: Key) -> bool:
 		else:
 			_load_game()
 			_combat.announce(_message)
-	elif code in [KEY_1, KEY_2, KEY_3] and not main.map.patrol.checkpoint.is_active():
+	elif code in [KEY_1, KEY_2, KEY_3] and not main.field.stopped(resident):
 		_combat.announce(_use(District.SUPPLIES[code - KEY_1]))
 	else:
 		return false

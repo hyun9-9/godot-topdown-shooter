@@ -11,7 +11,7 @@ const Z1 := 158.0
 const CELL := 2.0
 const SPAN := 12
 const CHUNK := 24.0
-const COLS := 11 # ten playable columns and one backdrop column past the eastern border
+const COLS := 10 # 동편 마지막 블록은 도시 간선도로와 바로 이어진다.
 const ROWS := 6
 const NX := 133
 const NZ := 73
@@ -354,7 +354,8 @@ func _bedrock() -> void:
 		_fixed(Vector3(r.get_center().x, y - .25, r.get_center().y), Vector3(r.size.x, .5, r.size.y), &"wood" if i == 2 else &"concrete")
 	_fixed(Vector3(161, 6, 16.7), Vector3(241.2, 22, .6), &"concrete")
 	_fixed(Vector3(161, 6, 158.3), Vector3(241.2, 22, .6), &"concrete")
-	_fixed(Vector3(281.3, 6, 87.5), Vector3(.6, 22, 142.2), &"concrete")
+	for gap:Vector2 in [Vector2(16.4,36), Vector2(48,158.6)]:
+		_fixed(Vector3(281.0,6,(gap.x+gap.y)*.5),Vector3(.35,22,gap.y-gap.x),&"concrete")
 	for g: Vector2 in [Vector2(16.4, 36), Vector2(48, 85), Vector2(89, 130), Vector2(138, 158.6)]:
 		_fixed(Vector3(41.3, 6, (g.x + g.y) * .5), Vector3(.6, 22, g.y - g.x), &"concrete")
 func _fixed(c: Vector3, s: Vector3, surface: StringName) -> void:
@@ -390,7 +391,7 @@ func _plan() -> void:
 	for z: float in [21.0, 29.0, 53.0, 61.0, 69.0, 77.0, 95.0, 103.0]: _add(&"_side_wall", 42.0, z)
 	_add(&"_gate", 42.2, 42.0, ["동부시가지", 7.0]); _add(&"_gate", 42.2, 87.0, ["농로", 2.9]); _add(&"_gate", 42.2, 134.0, ["고갯길", 4.9])
 	for s: float in [-1.0, 1.0]: _claim(42.2, 42.0 + s * 7.0, 1.0, 1.0); _claim(42.2, 87.0 + s * 2.9, 1.0, 1.0); _claim(42.2, 134.0 + s * 4.9, 1.0, 1.0)
-	_add(&"_portal", 282.0, 42.0)
+	_add(&"_gate", 279.0, 42.0, ["동부", 5.7], 0.0, 0.0)
 	for i in 3:
 		var r: Rect2 = decks[i][0]
 		_add(&"_bridge", r.get_center().x, r.get_center().y, [r.size.x, r.size.y * .5, i])
@@ -402,7 +403,7 @@ func _plan() -> void:
 	for i in supplies.size(): _add(&"_crate", supplies[i].x, supplies[i].z, [i], 0.0, 0.0, rng.randf_range(-.35, .35))
 	for c in COLS * ROWS: # woods last, so every tree already knows what to avoid
 		var z: float = Z0 + (floori(float(c) / COLS) + .5) * CHUNK; var x: float = X0 + (c % COLS + .5) * CHUNK
-		if z > 62.0 or c % COLS == 10:
+		if z > 62.0:
 			for k in 2: _add(&"_woods", x, z, [c, 13 if z > 100.0 else 5])
 func _plan_town() -> void:
 	_add(&"_clinic", 75.0, 23.0, [], 22.0, 9.0); _claim(91.0, 23.0, 6.0, 8.0)
@@ -632,12 +633,6 @@ func _gate(words: String, half: float) -> void:
 		for k in 4: box(Vector3(0, .4 + k * .3, s * half), Vector3(.64, .15, .64), DARK if k % 2 else Color("c79a2d"))
 	board(words, Vector3(.8 + words.length() * .3, 3.0, -half - .2), .5, Color("245a49"), Color("eee5c9"))
 	light(Vector3(0, 3.6, 0), WARM, 2.0, 9)
-func _portal() -> void: # collapsed tunnel mouth where the main street ends
-	for s: float in [-1.0, 1.0]: box(Vector3(.4, 3.5, s * 7.0), Vector3(1.6, 7, 3.6), CONCRETE)
-	box(Vector3(.4, 6.6, 0), Vector3(1.6, 1.8, 14), CONCRETE.lightened(.05)); box(Vector3(1.4, 3, 0), Vector3(.4, 6, 11), Color("0c0e0f"))
-	for i in 26: blob(Vector3(rnd(.2, 1.2), rnd(.1, 2.6), rnd(-5, 5)), Vector3.ONE * rnd(.4, 1.0), tone(Color("6d6b63")), 6, .25)
-	for z: float in [-3.6, 0.0, 3.6]: box(Vector3(-.6, .5, z), Vector3(.6, 1, 2.6), Color("a5a293")); box(Vector3(-.92, .7, z), Vector3(.05, .25, 2.4), Color("ff6a30"), 1)
-	light(Vector3(-1.6, 2.6, 0), Color("ff6a40"), 2.2, 10)
 func _street() -> void: # pavement, lamps, planted trees and wrecks; nothing solid between z 39.6 and 44.4
 	for i in 16:
 		var x: float = -11.25 + i * 1.5; var gx: float = org.x + x

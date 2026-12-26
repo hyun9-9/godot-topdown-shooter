@@ -146,7 +146,9 @@ func _physics_process(delta: float) -> void:
 	if checkpoint.phase == Checkpoint.Phase.IDLE:
 		return
 	if not checkpoint.has_subject():
-		checkpoint.reset()
+		if is_instance_valid(checkpoint.subject):
+			checkpoint.forget(checkpoint.subject)
+		checkpoint.end_order()
 		_stand_down()
 		return
 	var was_active := checkpoint.is_active()
@@ -155,7 +157,7 @@ func _physics_process(delta: float) -> void:
 		_stand_down()
 	# 죽은 순찰병은 기다리지 않고, 기절한 순찰병은 깨어나 진정할 때까지 불응을 기억한다
 	elif checkpoint.phase == Checkpoint.Phase.FLED and guards.all(func(guard: Guard) -> bool: return guard.trauma.dead() or not guard.trauma.down() and guard.is_calm()):
-		checkpoint.reset()
+		checkpoint.end_order()
 
 
 ## 실내 2인조만 쓴다. 대상을 지금 보며 쫓는 한 명이, 아직 못 보고 순찰 중인 동료에게 방금 본 자리를 접촉마다 한 번 알린다.

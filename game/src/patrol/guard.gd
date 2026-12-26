@@ -5,6 +5,7 @@ extends Node3D
 ##
 ## 충돌체가 없어 인물과 서로 밀거나 길을 막지 않는다. 경로는 장애물과 겹치지 않게 patrol.gd에서 정하고,
 ## 경로를 벗어나면 walkways.gd가 확인한 직선으로만 걷는다. 순찰 중 동료나 회수반이 길을 막으면 비켜 가거나 기다린다.
+## navigator를 맡긴 지역(백운시)에서는 경로를 벗어난 동안의 걸음을 그 길찾기에 묻는다. 시야와 소리, 사격 판단은 같다.
 ## 추격과 수색은 눈으로 확인한 last_seen을 쓴다. 발소리는 멈춰서 돌아볼 방향만 정한다.
 ## 지점이 하나뿐인 순찰병은 초소다. 자리를 지키며 쏘기만 한다.
 
@@ -109,6 +110,14 @@ const INTERCEPT_TURN := deg_to_rad(12.0)
 ## 검문할 때 다가서는 거리와, 멈춰 선 뒤 다시 다가가지 않는 여유 (m)
 const INSPECT_DISTANCE := 2.6
 const INSPECT_SLACK := 0.35
+## navigator로 걸을 때 목표 곁에 닿았다고 보는 거리와, 떠난 자리로 곧장 들어서는 거리 (m)
+const NEAR_GOAL := 0.35
+const HOME_REACH := 0.9
+## 이만큼 나아가지 못하면 닫힌 문 앞처럼 더 갈 수 없는 곳으로 본다 (초)
+const STALL_TIME := 0.7
+## 한 틱에 오르내리는 높이의 한계 (m)와, 건물을 돌아 마지막으로 본 곳까지 가는 시간 (초)
+const STEP_RISE := 0.12
+const DETOUR_TRAVEL := 40.0
 
 ## 순환 경로. at은 지점(X, Z), looks는 도착해서 차례로 볼 방향(도, 북 0 · 서 90 · 남 180), hold는 방향마다 머무는 초
 var route_origin := Vector3.ZERO
@@ -117,9 +126,20 @@ var route: Array = []
 var head_start := 0.0
 ## 살필 인물
 var target: Character
+## 지역 수비대는 조준 대상과 화면을 바라보는 인물이 다를 수 있다.
+var observer: Character
 ## 쏜 총알을 맡길 곳과 경로 밖에서 걸을 길
 var bullets: Bullets
 var walkways: Walkways
+## 지역이 맡기는 길찾기. (순찰병, 목표, 이번 틱의 이동량)을 받아 이번 틱에 설 자리를 돌려준다. 비어 있으면 walkways로 걷는다
+var navigator := Callable()
+## 순찰 지점을 지금 선 땅의 높이로 본다. 비탈에 세운 순찰대만 켠다
+var follows_ground := false
+## 높이가 이보다 차이 나는 인물은 보지 않는다 (m)
+var sight_height := 1.85
+## 가려던 곳으로 나아가지 못한 시간 (초)과, 떠난 자리로 돌아가기 전에 들를 출구. 없으면 Vector3.INF
+var stall := 0.0
+var way_out := Vector3.INF
 ## 동료와 함께 쓰는 검문. 없으면 검문하지 않는다
 var checkpoint: Checkpoint
 ## 쏘거나 걸을 때 피할 사람들. 동료 목록에는 자신도 들어 있다
@@ -168,6 +188,7 @@ var _warning := 0.0
 var _warned := false
 ## 마지막으로 본 곳에 닿아 둘러보는 중인지와 그때 보던 방향, 가는 데 걸린 시간
 ## 열린 방 확인은 실제 목격 좌표와 구분한다.
+var sweep:=preload("res://src/world/town_sweep.gd").new()
 var _room_check := Vector3.INF
 var _searching := false
 var _search_yaw := 0.0
@@ -177,6 +198,8 @@ var _strayed := false
 var _left_at := Vector3.ZERO
 var _way := Vector3.ZERO
 var _goal := Vector3.INF
+## navigator를 따라 마지막으로 걸은 방향
+var _course := Vector3.ZERO
 var _repath := 0.0
 var _has_shot := false
 var _windup := 0.0
@@ -222,6 +245,7 @@ func _ready() -> void:
 
 ## 처음 자리와 상태로 되돌린다
 func reset() -> void:
+	sweep=preload("res://src/world/town_sweep.gd").new()
 	state = State.PATROL
 	gauge = 0.0
 	exposure = 0.0
@@ -241,6 +265,9 @@ func reset() -> void:
 	_travel = 0.0
 	_strayed = false
 	_goal = Vector3.INF
+	_course = Vector3.ZERO
+	stall = 0.0
+	way_out = Vector3.INF
 	_repath = 0.0
 	_has_shot = false
 	_windup = 0.0
@@ -266,6 +293,7 @@ func reset() -> void:
 	_looks = []
 	_next = 1 % route.size()
 	position = _point(0)
+	position.y = route_origin.y
 	if route.size() > 1:
 		position = position.move_toward(_point(_next), head_start)
 		rotation.y = _yaw_to(_point(_next))
@@ -300,7 +328,7 @@ func _recoil(delta: float) -> void:
 	var rush := maxf(0.0,1.0 - (UNSTEADY-stumble)/0.36)
 	stumble = maxf(0.0,stumble-delta)
 	var step := position + _push * rush * 5.0 * delta
-	if rush > 0 and walkways.can_walk(_space(),position,step):
+	if rush > 0 and _can_shift(step):
 		var room := true
 		for person: Node3D in comrades + bystanders:
 			if person != self and person.global_position.distance_to(step)<0.70:
@@ -451,7 +479,7 @@ func _watch(delta: float) -> void:
 	_seen_velocity = Vector3.ZERO
 	if _is_threat():
 		var offset := (target.global_position - global_position) * Vector3(1, 0, 1)
-		if absf(target.global_position.y - global_position.y) <= 1.85 and offset.length() <= Sight.RANGE:
+		if absf(target.global_position.y - global_position.y) <= sight_height and offset.length() <= Sight.RANGE:
 			var rows := Sight.visible_rows(_space(), eye(), target.global_position, target.height)
 			var open := Sight.shown(rows)
 			covered = is_zero_approx(open)
@@ -573,6 +601,7 @@ func _decide(delta: float) -> void:
 
 func _calm_down() -> void:
 	_room_check = Vector3.INF
+	way_out = Vector3.INF
 	state = State.RETURN if _strayed else State.PATROL
 	_repath = 0.0
 
@@ -886,7 +915,10 @@ func _stop(delta: float) -> void:
 	speed = move_toward(speed, 0.0, (CHASE_ACCELERATION if _strayed else ACCELERATION) * delta)
 	if _strayed:
 		if _goal.is_finite():
-			_step(_way, delta)
+			if navigator.is_valid():
+				_follow(_goal, delta)
+			else:
+				_step(_way, delta)
 	elif not _is_post():
 		_advance(_point(_next), delta)
 
@@ -900,14 +932,15 @@ func _inspect(delta: float) -> void:
 	_strike_rest = maxf(_strike_rest - delta, 0.0)
 	var reach := INSPECT_DISTANCE + (INSPECT_SLACK if is_zero_approx(speed) else 0.0)
 	var settled := false
-	if exposure <= 0.0 or checkpoint.phase == Checkpoint.Phase.STOP or _is_post() \
+	if exposure <= 0.0 or target != checkpoint.subject or _is_post() \
+			or checkpoint.phase in [Checkpoint.Phase.STOP, Checkpoint.Phase.DISARM] \
 			or checkpoint.is_approach_over() or _distance() <= reach:
 		_stop(delta)
 		settled = is_zero_approx(speed)
 	else:
 		settled = _go(last_seen, SEARCH_SPEED, delta, true)
 	_turn(_yaw_to(last_seen), ALERT_TURN_SPEED, delta)
-	if exposure > 0.0:
+	if exposure > 0.0 and target == checkpoint.subject:
 		checkpoint.report(last_seen, settled)
 
 
@@ -1022,7 +1055,7 @@ func _search_around(delta: float) -> void:
 		_travel += delta
 		if exposure > 0.0:
 			_turn(_yaw_to(last_seen), ALERT_TURN_SPEED, delta)
-		if _go(destination, SEARCH_SPEED, delta, exposure > 0.0) or _travel > SEARCH_TRAVEL:
+		if _go(destination, SEARCH_SPEED, delta, exposure > 0.0) or _travel > (DETOUR_TRAVEL if sweep.door>=0 or navigator.is_valid() else SEARCH_TRAVEL):
 			_searching = true
 			_search_yaw = rotation.y
 		return
@@ -1045,7 +1078,13 @@ func _listen_around(delta: float) -> void:
 
 
 func _return_to_route(delta: float) -> void:
-	_go(_left_at, RETURN_SPEED, delta)
+	if navigator.is_valid() and not way_out.is_finite() and _is_beside(_left_at):
+		# 길찾기가 남긴 마지막 걸음이다. 떠난 자리에 정확히 서야 순찰을 이어 간다
+		speed = move_toward(speed, 1.0, CHASE_ACCELERATION * delta)
+		_turn(_yaw_to(_left_at), ALERT_TURN_SPEED, delta)
+		position = position.move_toward(_left_at, speed * delta)
+	else:
+		_go(way_out if way_out.is_finite() else _left_at, RETURN_SPEED, delta)
 	if position.distance_to(_left_at) < 0.05:
 		position = _left_at
 		speed = 0.0
@@ -1059,6 +1098,8 @@ func _go(goal: Vector3, top_speed: float, delta: float, facing_away := false) ->
 	if not _strayed:
 		_strayed = true
 		_left_at = position
+	if navigator.is_valid():
+		return _go_around(goal, top_speed, delta, facing_away)
 	_repath -= delta
 	if _repath <= 0.0 or goal.distance_to(_goal) > 0.4 or position.distance_to(_way) < 0.03:
 		_plan(goal)
@@ -1079,8 +1120,92 @@ func _go(goal: Vector3, top_speed: float, delta: float, facing_away := false) ->
 ## goal까지 곧장 걸어갈 다음 지점을 새로 정한다
 func _plan(goal: Vector3) -> void:
 	_goal = goal
-	_way = walkways.next(_space(), position, goal)
 	_repath = 0.25
+	if navigator.is_valid():
+		_way = goal
+		return
+	_way = sweep.next(position,goal,state==State.RETURN) if sweep.door>=0 else walkways.next(_space(), position, goal)
+
+
+## navigator가 고른 길로 한 틱 걷는다. 목표 곁에 닿았거나 닫힌 문 앞처럼 한동안 더 갈 수 없으면 true
+func _go_around(goal: Vector3, top_speed: float, delta: float, facing_away: bool) -> bool:
+	if goal.distance_to(_goal) > PERSONAL_SPACE:
+		stall = 0.0
+	_goal = goal
+	if ((goal - position) * Vector3(1, 0, 1)).length() < NEAR_GOAL and absf(goal.y - position.y) < 1.0:
+		speed = 0.0
+		stall += delta
+		return true
+	var pace := top_speed
+	if not facing_away and not _course.is_zero_approx():
+		# 가는 쪽으로 몸을 돌리는 동안에는 천천히 걷는다
+		pace *= clampf((-global_basis.z).dot(_course), 0.2, 1.0)
+	speed = move_toward(speed, pace, CHASE_ACCELERATION * delta)
+	if _follow(goal, delta):
+		stall = 0.0
+	else:
+		speed = 0.0
+		stall += delta
+	if not facing_away and not _course.is_zero_approx():
+		# 한 틱의 걸음은 _yaw_to가 무시할 만큼 짧아 1m로 늘려 넘긴다
+		_turn(_yaw_to(position + _course), ALERT_TURN_SPEED, delta)
+	return stall >= STALL_TIME
+
+
+## 이번 틱에 설 자리를 navigator에 물어 옮긴다. 돌려받은 자리가 멀어도 한 걸음만 다가가 순간이동하지 않는다.
+## 걸으려던 만큼 나아갔으면 true
+func _follow(goal: Vector3, delta: float) -> bool:
+	var meters := speed * delta
+	if meters <= 0.0:
+		return false
+	var next: Vector3 = navigator.call(self, goal, meters)
+	if not next.is_finite():
+		return false
+	var stride := ((next - position) * Vector3(1, 0, 1)).limit_length(meters * 1.2 + 0.01)
+	var advanced := stride.length() > meters * 0.2
+	if advanced:
+		_course = stride.normalized()
+		stride = _around_people(stride)
+	position += stride + Vector3.UP * clampf(next.y - position.y, -STEP_RISE, STEP_RISE)
+	return advanced
+
+
+## 같은 층의 가까운 사람은 옆으로 비켜 걷는다. 비킬 자리가 벽이나 가구면 고른 길 그대로 간다
+func _around_people(stride: Vector3) -> Vector3:
+	var push := Vector3.ZERO
+	for other: Node3D in comrades + bystanders:
+		if other == self or absf(other.global_position.y - global_position.y) > 1.0 or ("trauma" in other and other.trauma.down()):
+			continue
+		var offset := (global_position - other.global_position) * Vector3(1, 0, 1)
+		var gap := offset.length()
+		if gap >= PERSONAL_SPACE or gap < 0.001:
+			continue
+		var around := offset.cross(Vector3.UP)
+		push += (offset + around * (1.0 if around.dot(stride) >= 0.0 else -1.0)) / gap * (1.0 - gap / PERSONAL_SPACE) * 2.0
+	if push.is_zero_approx():
+		return stride
+	var aside := (_course + push).normalized() * stride.length()
+	return aside if _can_shift(position + aside) else stride
+
+
+## 벽과 가구에 닿지 않고 to로 비켜설 수 있는지. navigator로 걷는 지역에서는 지금 선 층의 높이에서 본다
+func _can_shift(to: Vector3) -> bool:
+	if not navigator.is_valid():
+		return walkways.can_walk(_space(), position, to)
+	var level := walkways.elevation
+	walkways.elevation = position.y
+	var open := walkways.can_walk(_space(), position, to)
+	walkways.elevation = level
+	return open
+
+
+## at이 바로 곁에 트여 있어 길을 찾지 않고 들어설 수 있는지. 낮은 가벽 너머는 아니다
+func _is_beside(at: Vector3) -> bool:
+	if ((at - position) * Vector3(1, 0, 1)).length() > HOME_REACH or absf(at.y - position.y) > 0.6:
+		return false
+	var space := _space()
+	return Sight.is_clear(space, eye(), at + Vector3.UP * Sight.EYE_HEIGHT) \
+			and Sight.is_clear(space, global_position + Vector3.UP * 0.4, at + Vector3.UP * 0.4)
 
 
 ## 확인된 직선을 따라 한 틱만큼 걷는다. 앞에 사람이 있으면 벽에 닿지 않는 만큼만 비켜 간다
@@ -1094,7 +1219,7 @@ func _step(to: Vector3, delta: float) -> void:
 			continue
 		var around := offset.cross(Vector3.UP)
 		push += (offset + around * (1.0 if around.dot(way) >= 0.0 else -1.0)) / gap * (1.0 - gap / PERSONAL_SPACE) * 2.0
-	if not push.is_zero_approx():
+	if sweep.door<0 and not push.is_zero_approx():
 		var aside := position + (way + push).normalized() * speed * delta
 		if walkways.can_walk(_space(), position, aside):
 			position = aside
@@ -1214,7 +1339,10 @@ func _hold_time() -> float:
 
 func _point(index: int) -> Vector3:
 	var at: Vector2 = route[index].at
-	return route_origin + Vector3(at.x, 0.0, at.y)
+	var spot := route_origin + Vector3(at.x, 0.0, at.y)
+	if follows_ground:
+		spot.y = position.y
+	return spot
 
 
 func _yaw_to(at: Vector3) -> float:
@@ -1243,9 +1371,10 @@ func is_seen() -> bool:
 
 
 func _target_sees_me() -> bool:
-	if not is_instance_valid(target) or not target.is_inside_tree():
+	var viewer := observer if is_instance_valid(observer) else target
+	if not is_instance_valid(viewer) or not viewer.is_inside_tree():
 		return false
-	var from := target.global_position + Vector3.UP * target.height * 0.93
+	var from := viewer.global_position + Vector3.UP * viewer.height * 0.93
 	var space := get_world_3d().direct_space_state
 	if _downed:
 		# 발을 축으로 뒤로 누웠으므로 발치와 가슴께를 본다
@@ -1344,3 +1473,22 @@ func finish_stairs(new_origin: Vector3, new_route: Array) -> void:
 	# 경로 위에서는 몸을 다 돌린 뒤에 걷는다. 크게 돌아야 하면 제자리걸음하다 튀어 나가지 않게 멈춰서 시작한다
 	if _is_on_route(position) and (-global_basis.z).dot(_flat_way(_point(_next))) < 0.98:
 		speed = 0.0
+
+
+## 백운시 부동 원점 변경. 지점은 옮기고 속도, 방향과 경계 단계는 그대로 둔다.
+func shift_origin(offset:Vector3) -> void:
+	position-=offset
+	route_origin-=offset
+	last_seen-=offset
+	last_heard-=offset
+	intercept_point-=offset
+	_step_origin-=offset
+	_room_check-=offset
+	_left_at-=offset
+	way_out-=offset
+	_way-=offset
+	_goal-=offset
+	marksman.aim-=offset
+	for actor in _last_positions:_last_positions[actor]-=offset
+	_repath=0
+	reset_physics_interpolation()

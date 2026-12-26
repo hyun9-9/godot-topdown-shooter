@@ -1,6 +1,7 @@
 extends PanelContainer
 ## 연습장 착장 선택기. 한 줄을 누를 때마다 그 부위만 바꾼다.
 
+const Icons := preload("res://assets/items/icons.gd")
 const Cue := preload("res://src/audio/cue.gd")
 const Wardrobe := preload("res://src/character/wardrobe.gd")
 const SETS := {"civilian": "기본복", "armored": "경계복", "trooper": "전술복"}
@@ -57,6 +58,7 @@ func setup(outfit: Wardrobe) -> void:
 		var button := _button("", cycle.bind(slot))
 		button.name = slot
 		button.custom_minimum_size = Vector2(148, 32)
+		button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.add_theme_constant_override("icon_max_width", 24)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -99,7 +101,7 @@ func _update() -> void:
 		button.disabled = not _outfit.available(slot)
 		var id: String = _outfit.worn.get(slot, "")
 		button.text = "조끼 필요" if button.disabled else LABELS.get(id, "미착용")
-		button.icon = null if id.is_empty() else load(Wardrobe.BASE + "clothing/" + id + "/" + _outfit.items[id].thumbnail)
+		button.icon = null if id.is_empty() else Icons.picture(id)
 	for id in _set_buttons:
 		_set_buttons[id].modulate = Color("ffce72") if id == _active else Color.WHITE
 

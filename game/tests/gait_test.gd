@@ -32,6 +32,9 @@ func _measure(speed: float, fast: bool) -> Dictionary:
 	var airborne := 0
 	var swing := 0.0
 	var min_foot := INF
+	var prev_knee := Vector3.ZERO
+	var max_knee_step := 0.0
+	var min_angle := 180.0
 	for i in 100:
 		model.animate(Vector3.FORWARD * speed, speed > 3.0, 0.0, DT)
 		if i < 40:
@@ -41,12 +44,17 @@ func _measure(speed: float, fast: bool) -> Dictionary:
 		lean += rad_to_deg(atan2(-axis.z, axis.y))
 		var left := _joint("LeftFoot")
 		var right := _joint("RightFoot")
-		knee = maxf(knee, _joint("LeftLeg").y)
+		var joint := _joint("LeftLeg")
+		if i > 40:
+			max_knee_step = maxf(max_knee_step, joint.distance_to(prev_knee))
+		prev_knee = joint
+		min_angle = minf(min_angle, rad_to_deg((_joint("LeftUpLeg") - joint).angle_to(left - joint)))
+		knee = maxf(knee, joint.y)
 		heel = maxf(heel, left.y)
 		stride = maxf(stride, absf(left.z - right.z))
 		min_foot = minf(min_foot, minf(left.y, right.y))
 		# 같은 쪽의 손과 무릎은 서로 반대 방향으로 움직인다.
-		var knees := _joint("LeftLeg").z - _joint("RightLeg").z
+		var knees := joint.z - _joint("RightLeg").z
 		var hands := _joint("LeftHand").z - _joint("RightHand").z
 		swing += knees * hands
 		var ground: float = model.wardrobe.ankle_height(0.0) + 0.035
@@ -56,6 +64,7 @@ func _measure(speed: float, fast: bool) -> Dictionary:
 			airborne += 1
 	return {
 		"lean": lean / 60.0, "knee": knee, "heel": heel, "stride": stride,
+		"max_knee_step": max_knee_step, "min_angle": min_angle,
 		"contact": contact, "airborne": airborne, "swing": swing / 60.0, "lowest": min_foot,
 	}
 
@@ -146,7 +155,9 @@ func _run() -> void:
 			_check(run.lean > 10.0 and run.lean > walk.lean + 6.0, id + " running leans forward")
 			_check(dash.lean > 18.0 and dash.lean > run.lean + 4.0, id + " distinct sprint lean")
 			_check(dash.knee > run.knee and dash.heel > run.heel, id + " higher knee and recovery")
+			_check(dash.min_angle >= 28.0, id + " sprint knee does not fold onto the hip")
 			for gait in [run, dash]:
+				_check(gait.max_knee_step < 0.15, id + " knee continuity " + str(gait.max_knee_step))
 				_check(gait.contact > 0 and gait.airborne > 0, id + " both contact and flight")
 				_check(gait.swing < 0, id + " arms oppose knees")
 				_check(gait.lowest > 0.0, id + " ankle clear of floor")

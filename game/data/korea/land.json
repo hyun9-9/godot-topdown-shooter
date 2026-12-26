@@ -1,0 +1,35 @@
+{
+  "classes": [
+    "sea",
+    "land",
+    "forest",
+    "farmland",
+    "built",
+    "parking",
+    "park",
+    "sand",
+    "water"
+  ],
+  "counts": {
+    "parking": 46661,
+    "water": 29980,
+    "forest": 65330,
+    "sand": 3048,
+    "park": 70411,
+    "built": 51037,
+    "farmland": 86497,
+    "land": 4073
+  },
+  "sha256": {
+    "land00.krmap": "251a499b122e01c26d7441dff0ec2136a580277c00a392f298186172bdd01b94",
+    "land01.krmap": "0c765a0c51079012fa5fb3d090835a6b2a8de9ee79f921d250bfc7d595215ed8",
+    "land02.krmap": "9834e6c2c14fcac1fb9b61f926634976f5066940a783045d55f9f700cb744135",
+    "land03.krmap": "6fa8ab021127319b9c37f9c5b0a32c63e7c135eae432f6611c7f16710fbbccbe",
+    "land04.krmap": "bc1e645d5f8531becddcc9d4abcf12fcb195108db76c1253e7a9be1ea67cc77a",
+    "land05.krmap": "8e2ce457a963e813f468e29f4eec9972105306c343a24ab104ec2faa13b1bda0",
+    "land06.krmap": "31ee15ebb780733528d92a486ecc2217888ba764d9bdb1951b6ea95a169ef1d0",
+    "land07.krmap": "103889746444384bf819ce39472236f5a52d8d8f96eb0c0ea77a264986c2fb5c",
+    "land08.krmap": "dcb70c5c3fe4100febea322b67e34095a3f5daa5f1bcb96e14ff5324d5c1d272",
+    "land09.krmap": "456070e9d3e61cb6b8a720427b6c4dfca2df21332aaa495f784d7aaba53bb059"
+  }
+}

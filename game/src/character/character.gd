@@ -167,9 +167,36 @@ func _ready() -> void:
 	health.died.connect(_on_died)
 
 
-## 총알이나 타격에 맞았다. direction은 힘이 나아가는 세계 방향, point는 맞은 세계 위치다
 var armor := 0.0
+## 현재 손에 보이는 장비. 소지품과 장탄은 Inventory에서 관리한다.
+var held_weapon := "fist"
+var driving := false
+var sleep_left:=0.0
+var faint:=0.0
+var passenger:=0
+var carried_by:=0:
+	set(value):
+		if value==carried_by:return
+		carried_by=value
+		if is_node_ready():
+			collision_layer=0 if value or not health.is_alive() else CHARACTER_LAYER
+			_model.position=Vector3(0,1.12,.24) if value else Vector3.ZERO
+			_model.rotation.x=1.32 if value else 0.0
+var arm_wound:=0.0
+var fracture:=false
+var panic:=0.0
 
+func incapacity()->bool:
+	return carried_by!=0 or sleep_left>0 or faint>0
+
+func wound_part()->String:
+	if _hit_part==&"head":return "head"
+	if _hit_part==&"leg":return "foot" if _hit_offset.y<height*.125 else "leg"
+	if absf(_hit_offset.x)>.19:return "arm"
+	return "belly" if _hit_offset.y>0 and _hit_offset.y<height*.60 else "chest"
+
+
+## 총알이나 타격에 맞았다. direction은 힘이 나아가는 세계 방향, point는 맞은 세계 위치다
 func take_hit(damage: float, direction: Vector3, point: Vector3) -> void:
 	if damage <= 0.0 or health.safe or not health.is_alive():
 		return
@@ -198,6 +225,8 @@ func _leg_side(offset: float, push: float) -> float:
 
 ## 다친 데 없이 일어선 처음 상태로 되돌린다
 func revive() -> void:
+	driving = false
+	_model.show()
 	fatigue = 0.0
 	thirst = 0.0
 	health.reset()
@@ -258,6 +287,9 @@ func set_hands_up(value: bool) -> void:
 
 
 func _on_hurt(amount: float, direction: Vector3) -> void:
+	sleep_left=0.0
+	panic=minf(1,panic+.40)
+	if _hit_part==&"head" and amount>=30:faint=3.5
 	pain = minf(pain + amount / FULL_PAIN_DAMAGE, 1.0)
 	if _hit_part == &"leg":
 		pain = maxf(pain, LEG_PAIN)
@@ -287,6 +319,13 @@ func _clear_motion() -> void:
 
 ## 쓰러지거나 되살아날 때 보행 부상, 통증, 출혈을 모두 지운다
 func _clear_injury() -> void:
+	sleep_left=0
+	faint=0
+	panic=0
+	arm_wound=0
+	fracture=false
+	passenger=0
+	carried_by=0
 	bleeding = false
 	pain = 0.0
 	limp = 0.0
@@ -326,6 +365,27 @@ func _room_to_fall(direction: Vector3) -> Vector3:
 
 
 func _physics_process(delta: float) -> void:
+	panic=move_toward(panic,0,delta*.12)
+	faint=maxf(0,faint-delta)
+	# 수면 자세가 이동 입력을 지우기 전에 기상 의도를 반영한다.
+	if sleep_left > 0 and move_direction.length() > 0.1:
+		sleep_left = 0.0
+	if carried_by and health.is_alive():
+		velocity=Vector3.ZERO
+		return
+	if health.is_alive() and (faint>0 or sleep_left>0):
+		wants_crouch=true
+		velocity.x=0
+		velocity.z=0
+		move_direction=Vector3.ZERO
+		wants_aim=false
+	if passenger or fracture or incapacity():
+		wants_run=false
+		wants_sprint=false
+	if driving:
+		state = State.IDLE if health.is_alive() else State.DOWN
+		sprinting = false
+		return
 	if state == State.DOWN:
 		_slide_to_rest(delta)
 		return
@@ -377,6 +437,7 @@ func _move(delta: float) -> void:
 		speed = sprint_speed
 	elif wants_run:
 		speed = run_speed
+	if passenger:speed*=.61
 	# 부상 중에도 방향과 달리기는 자유롭게 바꿀 수 있다
 	speed *= 1.0 - LIMP_SLOWDOWN * clampf(limp, 0.0, 1.0)
 	# 길이를 1로 제한해서 대각선으로 가도 빨라지지 않는다

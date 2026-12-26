@@ -15,11 +15,15 @@ signal avatar_removed(peer_id: int)
 signal action_requested(peer_id: int, action: String) ## 방장에게만 온다. 거리와 대상은 받는 쪽이 판정한다
 signal world_received(state: Dictionary) ## 참가자에게만 온다
 
-const PROTOCOL := 3
+const PROTOCOL := 8
+var protocol_id := PROTOCOL ## 세계마다 다르게 정해 다른 세계의 방에 들어가지 못하게 한다
+## 이 컴퓨터의 원점이 놓인 공통 좌표. 보낼 때 더하고 받을 때 뺀다. 원점을 옮기지 않는 세계에서는 0이다.
+## 좌표는 float32로 오가므로 전국 좌표처럼 큰 값 대신 도시 모서리를 기준으로 잡는다
+var wire_origin := Vector3.ZERO
 var admission: Callable
 var ticket := ""
 const MAX_PLAYERS := 4
-const ACTIONS: Array[String] = ["melee", "shove", "interact", "reload", "throw", "respawn",
+const ACTIONS: Array[String] = ["melee", "shove", "interact", "reload", "throw", "respawn","respawn_0","respawn_1","respawn_2",
 	"use_food","use_water","use_bandage","use_fist","use_pipe","use_knife","use_rifle","use_pistol",
 	"use_basic_gloves","use_gloves","use_boots","use_belt","use_pouches","use_helmet","use_pack",
 	"use_cargo_trousers","use_uniform_jacket","use_carrier_vest",
@@ -49,6 +53,9 @@ var factions: Dictionary = {}
 
 var _hero: Character
 var _peer: ENetMultiplayerPeer
+# 방 개설 시에만 설정하고 참가자의 입력으로 바꾸지 않는다.
+var pvp := true
+var family_damage := true
 var _host := false
 var _joined := false
 var _ending := false
@@ -58,13 +65,14 @@ var _ticks := 0
 var _serial := 0
 var _combat := {} # ID → 전투가 끝나는 시각 (ms)
 var _waiting := {} # 방장: 아직 입장하지 않은 연결 → 기한 (ms)
-var _guests := {} # 방장: ID → 마지막 의도의 번호, 그때의 위치, 받은 시각
+var _stranded:={}
+var _guests := {} # 방장: ID → 마지막 의도의 번호, 그때의 공통 좌표, 받은 시각
 var _alive := {}
 var _blow := {}
 var _spent := {}
-var _sent: Array[Dictionary] = [] # 참가자: 보낸 의도의 번호와 그때의 위치
+var _sent: Array[Dictionary] = [] # 참가자: 보낸 의도의 번호와 그때의 공통 좌표
 var _seq := 0
-var _tracks := {} # 참가자: 남의 인물이 지나온 자리
+var _tracks := {} # 참가자: 남의 인물이 지나온 공통 좌표
 var _clock := 0.0
 
 
@@ -73,6 +81,18 @@ var actions: Array[String] = ACTIONS.duplicate()
 func _ready() -> void:
 	for choice:String in preload("res://src/neighborhood/campaign.gd").ACTIONS:
 		actions.append("region_"+choice)
+	actions.append_array(["rest","assist","carry","family","use_cook","use_serve"])
+	actions.append("stow")
+	for item in preload("res://src/neighborhood/medicine.gd").ITEMS:
+		actions.append("use_"+item)
+		actions.append("use_drop_"+item)
+	actions.append("shelf_all")
+	for item:String in preload("res://src/neighborhood/inventory.gd").GRAMS:
+		actions.append("shelf_"+item)
+		actions.append("shelf_put_"+item)
+	for item:String in preload("res://src/world/region.gd").DISPLAY:
+		actions.append("shelf_"+item)
+		actions.append("shelf_put_"+item)
 	process_physics_priority = 9 # 이동과 도착 판정(8)을 마친 결과를 보낸다
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_drop)
@@ -90,7 +110,7 @@ func setup(hero: Character) -> void:
 	avatars = {1: hero}
 
 
-func host(port: int, faction: int) -> Error:
+func host(port: int, faction: int, allow_pvp := true, allow_family := true) -> Error:
 	var error := _check(port, faction)
 	if error != OK:
 		return error
@@ -102,6 +122,8 @@ func host(port: int, faction: int) -> Error:
 		return error
 	_open(peer, faction)
 	_host = true
+	pvp = allow_pvp
+	family_damage = allow_family
 	_joined = true
 	factions = {1: faction}
 	_watch(1, _hero)
@@ -171,9 +193,14 @@ func send_world(state: Dictionary, full := false, peer_id := 0) -> Error:
 	var bytes := var_to_bytes(state)
 	if bytes.size() > (FULL_BYTES if full else FAST_BYTES):
 		return ERR_PARAMETER_RANGE_ERROR
+	# 같은 틱의 실내·차량 패킷이 앞선 순찰·검문 패킷을 추월해도 서로 폐기하지 않는다.
+	var channel:=&"_world_full" if full else &"_world_fast"
+	if not full:
+		if state.has("indoor"): channel=&"_room_fast"
+		if state.has("cars"): channel=&"_car_fast"
 	for id: int in _guests:
 		if peer_id == 0 or peer_id == id:
-			rpc_id(id, &"_world_full" if full else &"_world_fast", bytes)
+			rpc_id(id, channel, bytes)
 	return OK
 
 
@@ -185,6 +212,17 @@ static func is_private(address: String) -> bool:
 	var a := part[0].to_int()
 	var b := part[1].to_int()
 	return a in [10, 127] or (a == 192 and b == 168) or (a == 172 and b >= 16 and b <= 31) or (a == 169 and b == 254)
+
+
+## 방장 본인의 화면에서만 접속할 수 있는 사설 주소를 알려 준다.
+func local_addresses() -> String:
+	if not hosting(): return ""
+	if OS.get_cmdline_user_args().has("--loopback"): return "127.0.0.1"
+	var choices := PackedStringArray()
+	for address in IP.get_local_addresses():
+		if is_private(address) and not address.begins_with("127.") and not choices.has(address):
+			choices.append(address)
+	return "  ·  ".join(choices) if not choices.is_empty() else "이 PC에서만 접속 가능"
 
 
 func _check(port: int, faction: int) -> Error:
@@ -219,10 +257,12 @@ func _end(message := "") -> void:
 	_peer.close()
 	_peer = null
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
-	for table: Dictionary in [_combat, _waiting, _guests, _alive, _blow, _spent, _tracks, factions]:
+	for table: Dictionary in [_combat, _waiting, _stranded, _guests, _alive, _blow, _spent, _tracks, factions]:
 		table.clear()
 	_sent.clear()
 	_host = false
+	pvp = true
+	family_damage = true
 	_joined = false
 	_ticks = 0
 	_serial = 0
@@ -291,11 +331,18 @@ func _kick(id: int, reason: int) -> void:
 	_peer.get_peer(id).peer_disconnect_later() # 이유가 전해진 다음 끊는다
 
 
-## 스스로 나갔든 선이 끊겼든 인물을 바로 치운다
+## 전투 중 강제로 끊어진 경우 피해를 계속 받고 잠금이 풀릴 때 퇴장한다.
 func _drop(id: int) -> void:
 	_waiting.erase(id)
-	if not _host or not _guests.erase(id):
+	if not _host or not _guests.erase(id):return
+	if avatars.has(id) and in_combat(id) and avatars[id].health.is_alive():
+		avatars[id].move_direction=Vector3.ZERO
+		_stranded[id]=true
 		return
+	_depart(id)
+
+func _depart(id:int)->void:
+	_stranded.erase(id)
 	_remove(id)
 	for table: Dictionary in [_combat, _alive, _blow, _spent, factions]:
 		table.erase(id)
@@ -309,6 +356,8 @@ func _tell(method: StringName, args: Array) -> void:
 
 
 func _host_tick() -> void:
+	for id:int in _stranded.keys():
+		if not in_combat(id) or not avatars[id].health.is_alive():_depart(id)
 	var now := Time.get_ticks_msec()
 	if _ticks % Engine.physics_ticks_per_second == 0:
 		_spent.clear()
@@ -333,8 +382,8 @@ func _send_snapshot() -> void:
 	var bodies := PackedFloat32Array()
 	for id: int in avatars:
 		var c: Character = avatars[id]
-		var guest: Dictionary = _guests.get(id, {"seq": 0, "base": c.global_position})
-		var at := c.global_position
+		var at := c.global_position + wire_origin
+		var guest: Dictionary = _guests.get(id, {"seq": 0, "base": at})
 		var base: Vector3 = guest.base
 		var flags := int(c.state) | int(c.sprinting) << 3 | int(c.crouched) << 4 | int(c.wants_aim) << 5
 		flags |= int(c.exhausted) << 6 | int(in_combat(id)) << 7 | int(c.bleeding) << 8
@@ -376,7 +425,7 @@ func _enter(protocol: int, faction: int, pass_id: String) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if not _host or not _waiting.erase(id):
 		return
-	var problem := 0 if protocol != PROTOCOL else 1 if faction < 0 or faction >= faction_count else 2
+	var problem := 0 if protocol != protocol_id else 1 if faction < 0 or faction >= faction_count else 2
 	if problem < 2 or avatars.size() >= MAX_PLAYERS:
 		_kick(id, problem)
 		return
@@ -395,13 +444,13 @@ func _enter(protocol: int, faction: int, pass_id: String) -> void:
 		yaw = slot.get("yaw",yaw)
 	var character := _spawn(id,spawn,yaw)
 	factions[id] = faction
-	_guests[id] = {"seq": 0, "base": character.global_position, "heard": Time.get_ticks_msec()}
+	_guests[id] = {"seq": 0, "base": character.global_position + wire_origin, "heard": Time.get_ticks_msec()}
 	_watch(id, character)
-	_tell(&"_appear", [id, faction, character.global_position, character.rotation.y, true])
+	_tell(&"_appear", [id, faction, character.global_position + wire_origin, character.rotation.y, true])
 	for other: int in avatars:
 		if other != id:
 			var c: Character = avatars[other]
-			_appear.rpc_id(id, other, factions[other], c.global_position, c.rotation.y, c.health.is_alive())
+			_appear.rpc_id(id, other, factions[other], c.global_position + wire_origin, c.rotation.y, c.health.is_alive())
 	avatar_added.emit(id, character, faction)
 	notice.emit("참가자가 들어왔다.")
 
@@ -413,7 +462,7 @@ func _intent(seq: int, move: Vector2, look: Vector2, flags: int) -> void:
 	if not _accept(id) or seq <= _guests[id].seq or seq > 0x7fffffff or not move.is_finite() or not look.is_finite():
 		return
 	var c: Character = avatars[id]
-	_guests[id] = {"seq": seq, "base": c.global_position, "heard": Time.get_ticks_msec()}
+	_guests[id] = {"seq": seq, "base": c.global_position + wire_origin, "heard": Time.get_ticks_msec()}
 	c.move_direction = Vector3(move.x, 0.0, move.y).limit_length()
 	c.look_direction = Vector3(look.x, 0.0, look.y).normalized()
 	c.wants_run = flags & 1 != 0
@@ -428,7 +477,7 @@ func _ask(index: int) -> void:
 	if not _accept(id) or index < 0 or index >= actions.size():
 		return
 	# 쓰러진 사람은 다시 시작만, 서 있는 사람은 나머지만 청할 수 있다
-	if avatars[id].health.is_alive() != (actions[index] == "respawn"):
+	if avatars[id].health.is_alive() != (actions[index].begins_with("respawn")):
 		action_requested.emit(id, actions[index])
 
 
@@ -437,7 +486,7 @@ func _ask(index: int) -> void:
 
 func _on_connected() -> void:
 	_peer.get_peer(1).set_timeout(32, 3000, 8000)
-	_enter.rpc_id(1, PROTOCOL, _faction, ticket)
+	_enter.rpc_id(1, protocol_id, _faction, ticket)
 
 
 func _guest_tick(delta: float) -> void:
@@ -447,7 +496,7 @@ func _guest_tick(delta: float) -> void:
 		return
 	if _ticks % 2 == 0:
 		_seq += 1
-		_sent.append({"seq": _seq, "at": _hero.global_position})
+		_sent.append({"seq": _seq, "at": _hero.global_position + wire_origin})
 		if _sent.size() > 90:
 			_sent.pop_front()
 		var move := Vector2(_hero.move_direction.x, _hero.move_direction.z).limit_length()
@@ -473,7 +522,7 @@ func _replay(c: Character, track: Array, delta: float) -> void:
 	if a.at.distance_to(b.at) > SNAP:
 		weight = 1.0
 	var from := c.global_position
-	c.global_position = a.at.lerp(b.at, weight)
+	c.global_position = (a.at - wire_origin).lerp(b.at - wire_origin, weight)
 	c.rotation.y = lerp_angle(a.yaw, b.yaw, weight)
 	c.velocity = a.velocity.lerp(b.velocity, weight) if _clock <= b.time + 0.1 else Vector3.ZERO
 	c._set_height(clampf(lerpf(a.height, b.height, weight), c.crouch_height, c.stand_height))
@@ -497,7 +546,8 @@ func _replay(c: Character, track: Array, delta: float) -> void:
 	model.animate(c.global_basis.inverse() * c.velocity, c.state == Character.State.RUN, crouch, delta)
 
 
-## 의도를 보낼 때의 내 위치와 방장이 그 의도를 받을 때의 위치를 견준다. 작은 차이는 조금씩 메운다
+## 의도를 보낼 때의 내 위치와 방장이 그 의도를 받을 때의 위치를 견준다. 작은 차이는 조금씩 메운다.
+## 둘 다 공통 좌표라서 그사이 어느 쪽의 원점이 옮겨져도 어긋나지 않는다
 func _reconcile(seq: int, base: Vector3) -> void:
 	while not _sent.is_empty() and _sent[0].seq < seq:
 		_sent.pop_front()
@@ -531,11 +581,11 @@ func _appear(id: int, faction: int, at: Vector3, yaw: float, alive: bool) -> voi
 		_joined = true
 		avatars = {id: _hero}
 		_hero.revive()
-		_hero.global_position = at
+		_hero.global_position = at - wire_origin
 		_hero.rotation.y = yaw
 		_hero.reset_physics_interpolation()
 	elif not avatars.has(id):
-		_spawn(id, at, yaw).set_physics_process(false)
+		_spawn(id, at - wire_origin, yaw).set_physics_process(false)
 		_tracks[id] = []
 	factions[id] = faction
 	if not alive:
@@ -610,6 +660,16 @@ func _snapshot(serial: int, heads: PackedInt32Array, bodies: PackedFloat32Array)
 
 @rpc("authority", "call_remote", "unreliable_ordered", 2)
 func _world_fast(bytes: PackedByteArray) -> void:
+	_read_world(bytes, FAST_BYTES)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered", 4)
+func _room_fast(bytes: PackedByteArray) -> void:
+	_read_world(bytes, FAST_BYTES)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered", 5)
+func _car_fast(bytes: PackedByteArray) -> void:
 	_read_world(bytes, FAST_BYTES)
 
 

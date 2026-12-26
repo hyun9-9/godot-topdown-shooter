@@ -1,0 +1,97 @@
+{
+  "ammo": {
+    "credit": "Ammo Crate by Polyfork (https://polyfork.dev/asset/ammo-crate-ee3ec0), CC BY 4.0",
+    "sha256": "fe2a89eabf21effea3803e2a7951f1b7c3245ec2cf231ff8ece89ed763313d3d",
+    "bytes": 99028
+  },
+  "bench": {
+    "credit": "Slatted Park Bench by Polyfork (https://polyfork.dev/asset/slatted-park-bench-24b90b), CC BY 4.0",
+    "sha256": "542319da9eeb1a8e2ccb5d09e657858f65a770804b129aaad6a8d36f3fd4f421",
+    "bytes": 77964
+  },
+  "car": {
+    "credit": "Compact Hatchback by Polyfork (https://polyfork.dev/asset/compact-hatchback-386417), CC BY 4.0",
+    "sha256": "df79f331e89d597ea4748fb87bcdebd4c4c9e0f7f7f6789ea861f747ecac2cd8",
+    "bytes": 216324
+  },
+  "crate": {
+    "credit": "Wooden Crate by Polyfork (https://polyfork.dev/asset/wooden-crate-e46521), CC BY 4.0",
+    "sha256": "a9d55c352f635a7c251c123c98c301f2681438af20cb2b8635cc9a8f85b995ac",
+    "bytes": 36772
+  },
+  "fridge": {
+    "credit": "Fridge Freezer by Polyfork (https://polyfork.dev/asset/fridge-freezer-fb9b5a), CC BY 4.0",
+    "sha256": "98486c1f9a13d26268dd1fbbdf1cbd3170088d6f472c3400cd8eb1736561ec8a",
+    "bytes": 41952
+  },
+  "lamp": {
+    "credit": "Contemporary Street Lamp by Polyfork (https://polyfork.dev/asset/contemporary-street-lamp-40e800), CC BY 4.0",
+    "sha256": "d071c1947625e0c53d0d79c6ea2dbebb50087764825935b7957ee407e9434ece",
+    "bytes": 39192
+  },
+  "oak": {
+    "credit": "Broadleaf Oak by Polyfork (https://polyfork.dev/asset/broadleaf-oak-997c22), CC BY 4.0",
+    "sha256": "f1043abb6e1a95de79fc447630283d799e63e17e0434827cfdc2de638560f4bc",
+    "bytes": 53860
+  },
+  "pine": {
+    "credit": "Pine Tree by Polyfork (https://polyfork.dev/asset/pine-tree-3ea075), CC BY 4.0",
+    "sha256": "da4c8a67f961b33dcd4b5c8e29aabc0dbc612741d5b69b70ffa70495ceb29a5c",
+    "bytes": 9668
+  },
+  "shelter": {
+    "credit": "Shanghai Bus Shelter by Polyfork (https://polyfork.dev/asset/shanghai-bus-shelter-de57b8), CC BY 4.0",
+    "sha256": "52b9da39cd8d29fa250660dd1bc545384d0babca5eede7f3983e459e99874c7b",
+    "bytes": 179388
+  },
+  "tall": {
+    "credit": "Tall Pine Tree by Polyfork (https://polyfork.dev/asset/tall-pine-tree-ab4108), CC BY 4.0",
+    "sha256": "32081cc8c954233d04b9e4ee1569efc4df2a2f8e97f8e30f9e55e63ee9d6171e",
+    "bytes": 41632
+  },
+  "water": {
+    "credit": "Water Bottle Crate by Polyfork (https://polyfork.dev/asset/water-bottle-crate-78c8db), CC BY 4.0",
+    "sha256": "926bc7428f76ae3585e6e7cc84fd70d50f1d583e39e74a6455ef1a124789129a",
+    "bytes": 72652
+  },
+  "medic": {
+    "credit": "First Aid Bag by Polyfork (https://polyfork.dev/asset/first-aid-bag-8a7f09), CC BY 4.0",
+    "sha256": "798898a19c6006d482fce482a0a3f37f4dc6bad2c670ad193723266e416ab759",
+    "bytes": 86008
+  },
+  "bed": {
+    "credit": "Hospital Bed by Polyfork (https://polyfork.dev/asset/hospital-bed-31132d), CC BY 4.0",
+    "sha256": "ab12fa0cd1e9733efebe2d950a76fc395d7f545640734a1ddd6357254a5948f4",
+    "bytes": 90216
+  },
+  "cone": {
+    "credit": "Site Traffic Cone by Polyfork (https://polyfork.dev/asset/site-traffic-cone-d3ce94), CC BY 4.0",
+    "sha256": "90ad968a7ec7dc6a7543f6b5c0d8fb162d75dc5ea31e25e0d1d7570bf88f51ec",
+    "bytes": 15568
+  },
+  "basket": {
+    "credit": "Basket of Produce by Polyfork (https://polyfork.dev/asset/basket-of-produce-7420cf), CC BY 4.0",
+    "sha256": "75a66bc216623cf16cd686e62324551d3ef59284517bb01c344ee96ca20d1217",
+    "bytes": 106248
+  },
+  "laundry": {
+    "credit": "Laundry Basket by Polyfork (https://polyfork.dev/asset/laundry-basket-16ed8e), CC BY 4.0",
+    "sha256": "0037ba73255641b94582377e5f482d115c8c92c33f6823c6ae46fe99bfe789ba",
+    "bytes": 86924
+  },
+  "sedan": {
+    "credit": "Town Car by Polyfork (https://polyfork.dev/asset/town-car-56eeb6), CC BY 4.0",
+    "sha256": "ddc6674d4bed8d1048a9ba857cf818fd9cf7b7dda26676fbc85c76c85023bbbc",
+    "bytes": 204660
+  },
+  "hydrant": {
+    "credit": "Fire Hydrant by Polyfork (https://polyfork.dev/asset/fire-hydrant-b68b17), CC BY 4.0",
+    "sha256": "4a19ff856624ac4523cfb3db46ce7d88e8e18c0c15a72d3e99664f9b5aec88a7",
+    "bytes": 64904
+  },
+  "ambulance": {
+    "credit": "Ambulance Van by Polyfork (https://polyfork.dev/asset/ambulance-van-29919a), CC BY 4.0",
+    "sha256": "83c136225474249fe9595c86473c36e06fc0a6ccd96755c5b33eb94cabaf54d8",
+    "bytes": 192184
+  }
+}

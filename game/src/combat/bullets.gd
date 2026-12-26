@@ -23,6 +23,7 @@ var flying: Array[Dictionary] = []
 var _last_id := 0
 ## 순찰병과 주민의 몸은 걷는 길을 막지 않으므로 플레이어 탄도에만 별도 검사한다.
 var targets: Callable
+var friendly_fire: Callable
 signal npc_hit(shooter: Node3D, victim: Node3D, damage: float)
 
 
@@ -61,6 +62,9 @@ func fire(shooter: Node3D, breech: Vector3, muzzle: Vector3, direction: Vector3,
 	var bullet := {"id": _last_id, "at": muzzle, "direction": direction.normalized(), "speed": speed, "damage": damage,
 			"left": MAX_RANGE, "exclude": exclude, "shooter": shooter,
 			"shooter_id": shooter.get_instance_id() if shooter != null else 0}
+	# 발사자가 접속을 끊더라도 발사 당시의 방 규칙을 유지한다.
+	if friendly_fire.is_valid() and is_instance_valid(shooter) and shooter.is_in_group(&"characters"):
+		bullet.harmless_to_players = not friendly_fire.call()
 	fired.emit(muzzle, bullet.direction, shooter)
 	var blocked := _contact(bullet, breech, muzzle)
 	if blocked.is_empty():
@@ -110,6 +114,8 @@ func _strike(bullet: Dictionary, hit: Dictionary) -> void:
 	var normal: Vector3 = hit.normal if not hit.normal.is_zero_approx() else -bullet.direction
 	var victim: Node3D = hit.collider
 	var kind := "flesh" if hit.has("npc") or victim.has_method("take_hit") else str(victim.get_meta("surface", "concrete"))
+	if bullet.get("harmless_to_players",false) and victim.is_in_group(&"characters"):
+		return
 	struck.emit(hit.position, normal, kind, victim)
 	if hit.has("npc"):
 		npc_hit.emit(bullet.shooter, victim, bullet.damage)

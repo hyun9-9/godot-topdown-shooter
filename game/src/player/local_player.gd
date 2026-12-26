@@ -51,6 +51,14 @@ func _physics_process(delta: float) -> void:
 	var screen_right := camera.global_basis.x
 	var screen_down := screen_right.cross(Vector3.UP)
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if character.driving:
+		character.move_direction = Vector3(input.x, 0, input.y)
+		character.look_direction = Vector3.ZERO
+		character.wants_aim = false
+		character.wants_run = false
+		character.wants_sprint = false
+		character.wants_crouch = false
+		return
 	character.move_direction = screen_right * input.x + screen_down * input.y
 	character.wants_run = Input.is_action_pressed("run")
 	character.wants_sprint = Input.is_action_pressed("sprint")
@@ -106,7 +114,12 @@ func _slides_against(travel: Vector3) -> bool:
 
 ## 인물에서 커서가 가리키는 지면까지의 방향. 정할 수 없으면 0이다
 func _look_direction() -> Vector3:
-	var mouse := get_viewport().get_mouse_position()
+	var view := get_viewport()
+	# 독립 3D 뷰포트는 입력을 직접 받지 않으며 창 전체에 늘려 표시한다.
+	var mouse := view.get_mouse_position()
+	if view.has_meta("fullscreen_controls"):
+		var window := get_tree().root
+		mouse=window.get_mouse_position()*view.get_visible_rect().size/window.get_visible_rect().size
 	var ground := Plane(Vector3.UP, character.global_position.y)
 	var point: Variant = ground.intersects_ray(camera.project_ray_origin(mouse), camera.project_ray_normal(mouse))
 	if point == null:

@@ -142,7 +142,10 @@ func _trade(house, supplies: Dictionary) -> String:
 
 
 ## 받은 상태에 맞춰 인물을 만들고 치운다. 부상은 바로 바꾸고, 움직임은 다음 물리 틱부터 잇는다
-func apply(house, data: Dictionary) -> void:
+func apply(house, data: Dictionary, initial := false) -> void:
+	# 빠른 갱신을 먼저 받았다면 늦게 온 입장 당시의 자세로 되돌리지 않는다.
+	if initial and _house == house:
+		return
 	if not _sound(data.get("era"), ERA, 1) or not _sound(data.get("kin"), CIVILIAN, MOST) or not _sound(data.get("men"), SOLDIER, 2):
 		return
 	var era: PackedFloat32Array = data.era

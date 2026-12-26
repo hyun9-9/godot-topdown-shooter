@@ -133,7 +133,7 @@ func _impact(point:Vector3,normal:Vector3,kind:String,victim:Node3D)->void:
 		var material:StringName=victim.get_meta(&"impact_sound",&"concrete")
 		if normal.y>0.92 and material==&"concrete" and (victim.name=="Ground" or victim.has_meta("floor_slab")):
 			material=Surface.at(get_world_3d().direct_space_state,point)
-		var mixer:=get_tree().get_first_node_in_group(&"district_audio")
+		var mixer:=preload("res://src/audio/cue.gd").mixer_for(self)
 		if material!=&"concrete" and mixer!=null:
 			handled=mixer.play_surface(&"impact",material,point,-3.0)>0
 	_shot_fx.impact(point,normal,kind,not handled)

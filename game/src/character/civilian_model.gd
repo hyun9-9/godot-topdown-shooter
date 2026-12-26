@@ -9,6 +9,11 @@ const Rig := preload("res://assets/character/skeleton.scn")
 const SEXES := ["male", "female"]
 const BUILDS := Wardrobe.Fit.BUILDS
 const CLEARANCE := {"slim": 0.0, "normal": 0.04, "muscular": 0.15, "chubby": 0.18, "heavy": 0.31}
+# 팔을 내린 상태의 여유 각도. 위팔은 바깥으로, 아래팔은 다시 골반 쪽으로 향한다.
+const ARM_ROOM := {
+	"male": {"slim": 0.264, "normal": 0.366, "muscular": 0.492, "chubby": 0.495, "heavy": 0.642},
+	"female": {"slim": 0.225, "normal": 0.295, "muscular": 0.416, "chubby": 0.432, "heavy": 0.562},
+}
 const STEP_FRONT := 0.43
 ## 움찔한 몸이 돌아오는 빠르기 (rad/s)와 가장 크게 기우는 각도 (rad)
 const FLINCH_RATE := 13.0
@@ -81,6 +86,8 @@ var _rest: Array[Transform3D] = []
 var _from: Dictionary = {}
 var _to: Dictionary = {}
 var _fingers: Dictionary[int, Quaternion] = {}
+var _finger_rest: Dictionary[int, float] = {}
+var _motion := 0.0
 var _hip_from := Vector3.ZERO
 var _hip_to := Vector3.ZERO
 var _thigh := 0.0
@@ -92,7 +99,6 @@ var _run := 0.0
 ## 조깅(0)에서 전력 질주(1)로 넘어간 정도
 var _sprint := 0.0
 var _hips_yaw := 0.0
-var _backward := false
 var _heading := Vector2.DOWN
 ## 맞은 힘에 밀린 상체의 기울기와 그 빠르기. x는 오른쪽, y는 뒤쪽
 var _push_left := 0.0
@@ -195,6 +201,9 @@ func _ready() -> void:
 			skeleton.set_bone_pose_scale(i, Vector3.ONE * Pose.BONE_SCALE[bone])
 		if "Hand" in bone and bone.right(1) in ["1", "2", "3"] and not "Thumb" in bone:
 			_fingers[i] = skeleton.get_bone_pose_rotation(i)
+			# 검지는 느슨하게 펴고 새끼손가락 쪽으로 조금씩 감는다.
+			var curl := -0.055 if "Index" in bone else 0.012 if "Middle" in bone else 0.056 if "Ring" in bone else 0.09
+			_finger_rest[i] = (curl + (-0.022 if bone.begins_with("Left") else 0.022)) * (0.6 if bone.ends_with("3") else 1.0)
 	_base_height = _rest[_ids.Hips].origin.y - Pose.hip_drop(skeleton)
 	_thigh = skeleton.get_bone_rest(_ids.LeftLeg).origin.length() * Pose.BONE_SCALE.LeftUpLeg
 	_shin = skeleton.get_bone_rest(_ids.LeftFoot).origin.length() * Pose.BONE_SCALE.LeftUpLeg
@@ -277,6 +286,7 @@ func fall(local_direction: Vector3, side := 0.0) -> void:
 
 func stand_up() -> void:
 	hit_hold = 0.0
+	_motion = 0.0
 	_run = 0.0
 	_sprint = 0.0
 	_guard = 0.0
@@ -495,7 +505,9 @@ func animate(local_velocity: Vector3, running: bool, crouch: float, delta: float
 	_hip_from = _hip_to
 	var velocity := Vector2(local_velocity.x, -local_velocity.z)
 	var speed := velocity.length()
-	var moving := smoothstep(0.05, 1.0, speed) * (1.0 - smoothstep(0.1, 0.6, _fallen))
+	# 정지 직전과 첫발에 골반 높이, 보폭, 팔 흔들림이 함께 이어지게 한다.
+	_motion = move_toward(_motion, smoothstep(0.05, 1.2, speed), delta * 8.0)
+	var moving := smoothstep(0.0, 1.0, _motion) * (1.0 - smoothstep(0.1, 0.6, _fallen))
 	# 밟는 동안에는 걸음을 멈추고 왼발을 디딘 채 버틴다
 	moving *= 1.0 - _stomp
 	if speed > 0.05:
@@ -515,17 +527,13 @@ func animate(local_velocity: Vector3, running: bool, crouch: float, delta: float
 	# 한 주기는 두 걸음이다. 조깅은 1.95 Hz, 질주는 2.2 Hz
 	var cadence := lerpf(1.05 + 0.36 * minf(speed, 2.2), lerpf(1.95, 2.2, _sprint), _run)
 	var planted := lerpf(lerpf(0.60, 0.66, crouch), lerpf(0.28, 0.24, _sprint), _run)
-	var step := speed / cadence * planted * (1.0 - _stomp)
+	var step := speed / cadence * planted * moving
 	if speed > 0.05:
 		_phase = fposmod(_phase + cadence * delta, 1.0)
-	var angle := atan2(-_heading.x, _heading.y)
-	if absf(angle) > deg_to_rad(110.0):
-		_backward = true
-	elif absf(angle) < deg_to_rad(70.0):
-		_backward = false
-	if _backward:
-		angle = wrapf(angle + PI, -PI, PI)
-	_hips_yaw = lerpf(_hips_yaw, clampf(angle, -0.95, 0.95) * moving, 1.0 - exp(-12.0 * delta))
+	# 옆걸음을 지날 때 골반이 정면을 거쳐 반대쪽으로 돌아간다.
+	# 진행 방향의 좌우·앞뒤 성분을 곱하면 전진과 후진 사이에서도 각도가 이어진다.
+	var angle := -1.35 * _heading.x * _heading.y
+	_hips_yaw = lerpf(_hips_yaw, angle * moving, 1.0 - exp(-12.0 * delta))
 	var lowest := lerpf(0.05, planted * 0.5, _run)
 	var bob := -cos(TAU * 2.0 * (_phase - lowest)) * lerpf(0.016, lerpf(0.032, 0.026, _sprint), _run) * moving
 	var drop := lerpf(0.041, lerpf(0.078, 0.084, _sprint), _run) * moving
@@ -549,6 +557,13 @@ func animate(local_velocity: Vector3, running: bool, crouch: float, delta: float
 	# 아픈 몸짓은 손을 쓰거나 앉거나 쓰러지면 풀리고, 달릴 때는 옅게만 남는다
 	var ache := clampf(pain, 0.0, 1.0) * hands_free * (1.0 - crouch) * lerpf(1.0, 0.35, _run)
 	_ache = move_toward(_ache, 0.0 if _falling else ache, LIMP_BLEND * delta)
+	# 손을 쓰거나 쓰러질 때 기본 자세를 푼다. 대기 중에는 발을 고정하고 골반만 옮긴다.
+	var upright := hands_free * (1.0 - crouch) * (1.0 - smoothstep(0.0, 0.16, _fallen))
+	var natural := upright * (1.0 - smoothstep(0.0, 0.34, _flinch.length()))
+	var idle := natural * (1.0 - moving) * (1.0 - maxf(_limp.x, _limp.y))
+	idle *= 1.0 - maxf(_ache, _stoop)
+	var balance := 0.76 * sin(_time * 0.91) + 0.24 * sin(_time * 1.53)
+	_hip_to += Vector3(0.0, 0.011 - 0.0009 * absf(balance), -0.004) * idle
 	# 골반을 뒤로 빼며 낮춘다. 발은 제자리에 둔 채 무릎만 풀린다
 	_hip_to -= Vector3(0.0, 0.045 - 0.012 * _lungs(breath_phase), 0.035) * _stoop
 	# 달리면 디딘 발 위로 무게가 실리고 뜬 쪽 골반이 살짝 처진다. 다리를 절수록 이 흔들림은 절뚝임에 자리를 내준다
@@ -563,6 +578,12 @@ func animate(local_velocity: Vector3, running: bool, crouch: float, delta: float
 	var sink := 0.0
 	var sway := 0.04 * _slack * _fold() - lerpf(0.018, 0.012, _sprint) * weight
 	var roll := -0.22 * _slack * _fold() - lerpf(0.05, 0.07, _sprint) * weight
+	# 걷기에서는 지지발 쪽으로 천천히 넘어간다. 달리기에서는 기존 착지 주기를 따른다.
+	var walk_weight := moving * natural * (1.0 - _run) * (1.0 - maxf(_limp.x, _limp.y))
+	var support := cos(TAU * (_phase - 0.27)) * walk_weight
+	sway += 0.012 * balance * idle - 0.014 * support
+	roll += 0.010 * balance * idle - 0.027 * support
+	pelvis_yaw -= (0.012 + 0.008 * balance) * idle + 0.055 * cos(TAU * _phase) * walk_weight * forward
 	_limp_lean = 0.0
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
@@ -590,7 +611,7 @@ func animate(local_velocity: Vector3, running: bool, crouch: float, delta: float
 	var hip := Basis.from_euler(Vector3(-0.24 * crouch - pelvis_tilt - 0.13 * _stoop, _hips_yaw + pelvis_yaw, roll))
 	_rotate("Hips", hip)
 	_legs(hip, moving, crouch, planted, step)
-	_upper_body(hip, moving, crouch)
+	_upper_body(hip, moving, crouch, upright, natural, idle, balance)
 	if _falling:
 		_rest_on_knees()
 
@@ -599,12 +620,14 @@ func _legs(hip: Basis, moving: float, crouch: float, planted: float, step: float
 	var facing := Basis(Vector3.UP, _hips_yaw)
 	var travel := Vector3(_heading.x, 0.0, -_heading.y)
 	var forward := travel.dot(-facing.z)
+	# 질주 중 돌아설 때 옆으로 다리를 과도하게 벌리지 않도록 보폭을 잠깐 줄인다.
+	step *= lerpf(1.0, 0.45 + 0.55 * forward * forward, _run)
 	var still := 1.0 - moving
 	# 앞으로 달릴 때만 무릎을 높이 차올리고 발을 몸 가운데로 모은다. 뒤로 뛰거나 앉으면 걷는 궤적 그대로다
 	var drive := _run * moving * (1.0 - crouch) * maxf(forward, 0.0)
 	var spread := lerpf(lerpf(0.11, 0.08, moving), 0.156, crouch) - 0.018 * drive
 	var lift := lerpf(lerpf(0.06, 0.20, _run), 0.072, crouch)
-	lift = lerpf(lift, lerpf(0.31, 0.42, _sprint), drive) * moving
+	lift = lerpf(lift, lerpf(0.26, 0.32, _sprint), drive) * moving
 	# 누우면 두 다리의 힘이 풀리고, 먼저 풀린 다리는 무릎이 옆으로 벌어져 접힌다
 	var loose := smoothstep(0.45, 1.0, _fallen)
 	for i in 2:
@@ -626,8 +649,13 @@ func _legs(hip: Basis, moving: float, crouch: float, planted: float, step: float
 		pitch = maxf(pitch - 0.3 * resting - 0.5 * buckle.y, -0.8)
 		var stance := facing * Vector3(side * spread, 0, side * lerpf(0.02, 0.14, crouch) * still)
 		var contact := wardrobe.ankle_height(pitch)
+		# 발끝으로 밀어낼 때의 밑창 보정은 공중에서 풀어 준다. 발목이 고관절까지
+		# 올라붙으면 다리의 역기구학이 불안정해져 무릎이 한 프레임 만에 튄다.
+		contact = lerpf(contact, wardrobe.ankle_height(0.0), smoothstep(0.22, 0.84, foot.y) * drive)
 		# 보폭도 딛는 시간에 맞춰야 디딘 발이 미끄러지지 않는다
 		var ankle := stance + travel * foot.x * step * (plant / planted) + Vector3.UP * (contact + foot.y * lift * (1.0 - 0.5 * hurt))
+		# 발끝을 축으로 뒤꿈치가 들릴 때 발목도 앞으로 굴러가며 무릎이 갑자기 펴지지 않는다.
+		ankle += travel * (0.18 * (1.0 - cos(minf(pitch, 0.0))) * drive * (1.0 - foot.y))
 		ankle.z += 0.035 + 0.055 * crouch - 0.05 * resting
 		ankle += Vector3(buckle.x * 0.08, 0.17 * bent, buckle.z * 0.08)
 		# 오른발만 무릎 높이로 들었다가 뒤꿈치부터 내리찍고, 살짝 되튀어 제자리로 돌아온다
@@ -687,16 +715,16 @@ func _stride_curve(at: float, planted: float) -> Vector3:
 		var push := clampf((t - 0.4) / 0.6, 0.0, 1.0)
 		return Vector3(STEP_FRONT - t, 0.0, 1.0 - smoothstep(0.0, 0.25, t) - push * push * (2.25 - 1.25 * push))
 	var u := (at - planted) / (1.0 - planted)
-	var sweep := 0.22 * (1.0 - planted) / planted
+	var sweep := 0.13 * (1.0 - planted) / planted
 	var reach := bezier_interpolate(STEP_FRONT - 1.0, STEP_FRONT - 1.0 - sweep, STEP_FRONT + sweep, STEP_FRONT, u)
 	# 뒤꿈치가 엉덩이 쪽으로 감겨 올라간 뒤, 무릎을 앞세우며 서서히 내려온다
 	var rise := bezier_interpolate(0.0, 0.25, 1.0, 1.0, u / 0.4) if u < 0.4 else bezier_interpolate(1.0, 1.0, 0.27, 0.0, (u - 0.4) / 0.6)
 	return Vector3(reach, rise, lerpf(-1.0, 1.0, smoothstep(0.15, 0.95, u)))
 
 
-func _upper_body(hip: Basis, moving: float, crouch: float) -> void:
+func _upper_body(hip: Basis, moving: float, crouch: float, upright: float, natural: float, idle: float, balance: float) -> void:
 	var guard := smoothstep(0.0, 1.0, _guard) * (1.0 - 0.48 * crouch) * (1.0 - smoothstep(0.0, 1.0, _hands_raised))
-	var breath := sin(_time * 1.8) * (1.0 - moving) * (1.0 - _fallen) * (1.0 - _heave)
+	var breath := sin(_time * 1.8) * idle * (1.0 - _heave)
 	# 헐떡일 때는 가슴이 먼저 들썩이고, 머리와 팔은 조금 늦게 따라온다
 	var air := _lungs(breath_phase)
 	var late := _lungs(breath_phase - BREATH_LAG)
@@ -707,11 +735,12 @@ func _upper_body(hip: Basis, moving: float, crouch: float) -> void:
 	# 옆이나 뒤로 달릴 때는 깊이 기울지 않는다
 	var sidestep := minf(lean, 0.27)
 	var pitch := -tilt - sidestep * clampf(_heading.y, -0.2, 0.0) - 0.78 * crouch + 0.008 * breath
-	# 서 있을 때 상체가 골반 뒤로 젖혀지지 않도록 무게중심을 맞춘다.
-	if current_build in ["chubby", "heavy"]:
-		pitch -= (0.08 if current_build == "heavy" else 0.06) * (1.0 - moving) * (1.0 - crouch)
-	var swing := cos(TAU * (_phase + 0.10 * _run)) * moving * (-1.0 if _backward else 1.0) * lerpf(0.55, 1.0, absf(_heading.y))
+	# 기준 뼈대의 뒤로 젖은 등은 대기·보행에서 펴고 달리기 기울기에 연속으로 넘긴다.
+	var relaxed := natural * (1.0 - flee)
+	pitch -= lerpf(0.164, 0.082, moving) * relaxed * (1.0 - 0.75 * _stoop)
+	var swing := cos(TAU * (_phase + 0.10 * _run)) * moving * _heading.y
 	var twist := swing * lerpf(lerpf(0.07, lerpf(0.15, 0.205, _sprint), _run), 0.05, crouch) * (1.0 - 0.6 * guard)
+	twist += (0.014 - 0.011 * balance) * idle
 	# 뒤지는 세기는 양 끝에서 0이라 튀지 않는다. 쓰러지거나 밀치거나 손을 들면 그만큼 물러난다
 	var search := 0.0
 	var stir := 0.0
@@ -750,7 +779,7 @@ func _upper_body(hip: Basis, moving: float, crouch: float) -> void:
 	var chest := Basis.from_euler(Vector3(
 			pitch - 0.38 * _stoop - 0.12 * hunch + 0.105 * air * _heave + _flinch.y - 0.22 * fold * way.z,
 			twist + _twist.value.y + 0.18 * _slack * fold,
-			-sidestep * _heading.x * 0.5 - _flinch.x + _limp_lean + 0.05 * hunch + 0.25 * fold * way.x + 0.05 * (1.0 - press) * _stomp))
+			-0.023 * balance * idle - sidestep * _heading.x * 0.5 - _flinch.x + _limp_lean + 0.05 * hunch + 0.25 * fold * way.x + 0.05 * (1.0 - press) * _stomp))
 	var mid := hip.slerp(chest, 0.65)
 	_rotate("Spine", mid, hip)
 	_rotate("Spine1", chest, mid)
@@ -759,8 +788,11 @@ func _upper_body(hip: Basis, moving: float, crouch: float) -> void:
 	var loll := smoothstep(0.0, 1.0, _settled) * _slack * (0.9 if _face_down else 0.45)
 	# 달릴 때 목은 숙인 가슴과 곧게 선 머리 사이를 이어 눈이 앞을 보게 한다
 	# 숨이 차 가슴을 숙여도 고개는 들어 앞을 보고, 숨결에는 가슴보다 조금 늦게 끄덕인다
-	var neck_breath := 0.055 * late * _heave - 0.17 * _stoop - 0.12 * hunch
-	var head_breath := 0.07 * (late - 0.5) * _heave - 0.055 * _stoop - 0.16 * hunch
+	# 어깨 위에 귀가 오도록 목에서 머리를 뒤로 옮긴다. 시선과 달릴 때의 전경은 별도로 유지한다.
+	# 몸통 피격 반동은 목의 기본 정렬을 유지한다. 머리 직격은 별도 snap이 맡는다.
+	var align_neck := upright * (1.0 - 0.72 * flee)
+	var neck_breath := 0.09 * relaxed + 0.37 * align_neck + 0.055 * late * _heave - 0.17 * _stoop - 0.12 * hunch
+	var head_breath := 0.049 * relaxed + 0.017 * align_neck + 0.07 * (late - 0.5) * _heave - 0.055 * _stoop - 0.16 * hunch
 	var neck := Basis.from_euler(Vector3(pitch * lerpf(0.4, 0.5, flee) + snap.z * 0.5 - 0.3 * fold - 0.4 * look + neck_breath, snap.y * 0.5, -snap.x * 0.5))
 	_rotate("Neck", neck, chest)
 	_rotate("Head", Basis.from_euler(Vector3(pitch * lerpf(0.16, 0.03, flee) - 0.04 + snap.z - 0.45 * fold - look + head_breath, snap.y + loll, -snap.x)), neck)
@@ -768,16 +800,20 @@ func _upper_body(hip: Basis, moving: float, crouch: float) -> void:
 	# 팔은 가슴에 매달려 있다. 숙인 만큼 되들어야 위팔이 몸 앞뒤로 고르게 오가고, 막거나 미는 손이 처지지 않는다
 	var level := 0.74 * tilt
 	var spread: float = CLEARANCE[current_build]
-	if wardrobe.worn.has("vest") or wardrobe.worn.has("belt"):
+	var room: float = ARM_ROOM[current_sex][current_build]
+	# 주름이 두꺼운 군복은 조끼를 벗어도 소매와 장갑에 같은 여유가 필요하다.
+	var jacket: bool = wardrobe.worn.get("top", "") == "uniform_jacket"
+	if jacket or wardrobe.worn.has("vest") or wardrobe.worn.has("belt"):
 		spread += 0.15
+		room += 0.21 if jacket else 0.085
 	var raised := smoothstep(0.0, 1.0, _hands_raised) * (1.0 - _punch) * (1.0 - _stomp)
 	# 달릴 때는 손을 가볍게 쥔다. 밀치거나 검문에 응할 때에는 다시 편다.
 	var finger_bend := maxf(guard, flee * 0.65) * (1.0 - raised) * (1.0 - search)
 	finger_bend *= 1.0 - smoothstep(0.0, 0.15, _push_left)
 	finger_bend = lerpf(finger_bend, 1.85, maxf(_punch, _stomp) * (1.0 - raised))
-	var curl := Quaternion(Vector3.RIGHT, 0.23 + 0.52 * finger_bend)
+	var curl := 0.23 + 0.52 * finger_bend
 	for i in _fingers:
-		_to[i] = _fingers[i] * curl
+		_to[i] = _fingers[i] * Quaternion(Vector3.RIGHT, curl + _finger_rest[i] * relaxed)
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var prefix := "Left" if i == 0 else "Right"
@@ -789,23 +825,35 @@ func _upper_body(hip: Basis, moving: float, crouch: float) -> void:
 		var elbow_out := -(0.11 + spread * 0.47)
 		var elbow_in := lerpf(0.07, 0.18, flee) * forward
 		var arm_yaw := 0.0
-		var wrist := 0.0
+		var wrist := side * 0.038 * idle
+		# 팔의 앞뒤 궤적과 겨드랑이 간격을 분리한다. 팔꿈치가 굽으면 손이 다시 안으로 모인다.
+		var extra := room - (0.22 + spread)
+		arm_out += extra * natural
+		# 앞서 나오는 어깨는 몸통도 함께 돌아오므로 팔꿈치에 공간을 더 둔다.
+		arm_out += (0.045 * moving + 0.15 * flee) * natural * maxf(0.0, forward)
+		arm_out += (0.055 * flee + 0.02 * _stoop) * natural
+		elbow_out -= (extra * 1.64 + 0.075 * spread) * natural
+		if jacket:
+			elbow_out += 0.083 * natural
+		arm_pitch += (0.041 + side * 0.033) * relaxed + 0.012 * balance * idle
+		bend += (0.056 + side * 0.031) * idle
+		arm_out += 0.008 * side * balance * idle
 		# 숙인 가슴에 매달린 팔은 몸 앞으로 늘어지고, 들이쉴 때 조금 벌어진다
 		arm_pitch += 0.41 * _stoop - 0.075 * late * _heave
-		arm_out += 0.07 * late * _heave
+		arm_out += 0.09 * late * _heave
 		bend += 0.15 * _stoop
 		if i == 0:
 			# 왼팔꿈치를 굽혀 옆구리 앞을 감싼다. 체형과 장비만큼 띄우고, 뒤에 오는 동작이 이 자세를 덮는다
-			arm_pitch = lerpf(arm_pitch, 0.20 + 0.7 * spread + 0.04 * forward, ache)
-			arm_out = lerpf(arm_out, 0.16 + 0.8 * spread, ache)
-			bend = lerpf(bend, 1.32, ache)
-			elbow_in = lerpf(elbow_in, 0.75 - 0.9 * spread, ache)
+			arm_pitch = lerpf(arm_pitch, 0.65 + 0.6 * spread + 0.04 * forward, ache)
+			arm_out = lerpf(arm_out, room + 0.18, ache)
+			bend = lerpf(bend, 1.27, ache)
+			elbow_in = lerpf(elbow_in, 0.86 - 0.5 * spread, ache)
 		if guard > 0.0:
 			# 맨손을 가슴 높이로 내밀어 막는다. 왼손을 조금 앞세우고 손바닥은 앞쪽 아래로 돌린다
 			arm_pitch = lerpf(arm_pitch, 0.57 + level + 0.53 * crouch - 0.11 * side + 0.08 * forward, guard)
-			arm_out = lerpf(arm_out, 0.16 + 0.7 * spread, guard)
+			arm_out = lerpf(arm_out, room + 0.145, guard)
 			bend = lerpf(bend, 1.53 + 0.12 * side, guard)
-			elbow_in = lerpf(elbow_in, 0.10, guard)
+			elbow_in = lerpf(elbow_in, 0.315, guard)
 			wrist = 0.19 * guard
 		if _push_left > 0.0 and not _falling:
 			var age := 0.44 - _push_left
@@ -902,7 +950,10 @@ func _upper_body(hip: Basis, moving: float, crouch: float) -> void:
 		# 들이쉴 때 빗장뼈가 어깨를 끌어올리고 내쉬면 처진다. 뒤지는 손은 어깨가 제자리라고 보고 풀었으니 그만큼 줄인다
 		var collar := chest
 		if _ids.has(prefix + "Shoulder"):
-			collar = chest * Basis(Vector3.BACK, side * (0.24 * air - 0.06) * _heave * (1.0 - search))
+			var lift := (0.24 * air - 0.06) * _heave * (1.0 - search)
+			lift += -0.045 * relaxed + 0.015 * breath + side * 0.009 * idle
+			var protract := 0.165 * relaxed + 0.034 * forward * natural
+			collar = chest * Basis(Vector3.UP, side * protract) * Basis(Vector3.BACK, side * lift)
 			_rotate(prefix + "Shoulder", collar, chest)
 		_rotate(prefix + "Arm", arm * lower, collar)
 		_rotate(prefix + "ForeArm", forearm * lower, arm * lower)
